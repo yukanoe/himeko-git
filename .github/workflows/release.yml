@@ -1,0 +1,239 @@
+# Pushing a tag v<version> (the version in Cargo.toml) builds the Windows installers (x64 and
+# ARM64), the Mac disk image and the Linux AppImage, all packed by Velopack, then publishes them
+# as a GitHub release, with the packages installed copies update from (channels win, win-arm64,
+# osx and linux).
+# Tag the release's commit once its pull request is merged, on main (docs/development.md):
+#   git tag v0.2.0 && git push origin v0.2.0
+# It waits for CI on main to pass for that commit before building.
+# Nothing is signed yet: SmartScreen and Gatekeeper warn the first time the app is opened.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  VPK_VERSION: 1.2.161 # the same as the velopack crate in crates/himeko-app/Cargo.toml
+  # What GPUI builds against on Linux (the same list as in ci.yml).
+  LINUX_LIBS: >-
+    libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev
+    libfontconfig-dev libfreetype-dev libvulkan-dev pkg-config
+
+jobs:
+  version:
+    name: Check the version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # the CI runs on main
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: version
+        run: |
+          version="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME does not match the version $version in Cargo.toml"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # Only a commit that passed CI on main is released: wait while that run goes on (a tag pushed
+      # right after the merge), stop if it failed. Nothing retries by itself: fix main and tag
+      # again, or re-run CI (or run it by hand on main), then this workflow. The newest run on main
+      # for the commit counts, pushed or run by hand.
+      - name: Wait for CI on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in $(seq 60); do
+            state="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main \
+              --commit "$GITHUB_SHA" --limit 1 --json status,conclusion --jq '.[] | "\(.status) \(.conclusion)"')"
+            case "$state" in
+              "completed success") echo "CI passed on main for $GITHUB_SHA"; exit 0 ;;
+              completed*) echo "::error::CI on main ended ${state#completed } for $GITHUB_SHA"; exit 1 ;;
+            esac
+            echo "CI on main: ${state:-not started yet} ($attempt)"
+            sleep 30
+          done
+          echo "::error::CI on main did not pass within 30 minutes for $GITHUB_SHA (is the tag on main?)"
+          exit 1
+
+  windows:
+    name: Windows ${{ matrix.arch }}
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - { arch: x64, target: x86_64-pc-windows-msvc, channel: win }
+          - { arch: arm64, target: aarch64-pc-windows-msvc, channel: win-arm64 }
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      # A minor or major version gets its edition's icon (docs/development.md, "The icon").
+      - name: Use the edition's icon
+        shell: bash
+        run: sh scripts/use-edition-icon.sh "${{ needs.version.outputs.version }}"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      # Only read: a tag restores only main's caches, which cache.yml makes.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-windows-${{ matrix.arch }}
+          save-if: false
+      - name: Install vpk
+        run: |
+          dotnet tool install -g vpk --version $env:VPK_VERSION
+          "$env:USERPROFILE\.dotnet\tools" >> $env:GITHUB_PATH
+      # The previous release, so vpk also makes a small delta package from it. There is none
+      # before the first release, which only means no delta.
+      - name: Download the previous release
+        continue-on-error: true
+        run: >
+          vpk download github --repoUrl "${{ github.server_url }}/${{ github.repository }}"
+          --token "${{ secrets.GITHUB_TOKEN }}" --channel ${{ matrix.channel }}
+          -o target/windows/Releases-${{ matrix.arch }}
+      - name: Build and pack
+        run: windows/make-setup.ps1 -Target ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.arch }}
+          path: target/windows/Releases-${{ matrix.arch }}
+          if-no-files-found: error
+
+  macos:
+    name: macOS
+    needs: version
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      # A minor or major version gets its edition's icon (docs/development.md, "The icon").
+      - name: Use the edition's icon
+        shell: bash
+        run: sh scripts/use-edition-icon.sh "${{ needs.version.outputs.version }}"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      # Only read, as on Windows.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-macos
+          save-if: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Install vpk
+        run: |
+          dotnet tool install -g vpk --version "$VPK_VERSION"
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+      - name: Build the app (Apple silicon and Intel)
+        run: HIMEKO_UNIVERSAL=1 macos/build.sh
+      # As on Windows: the previous release, for a delta package (none before the first one).
+      - name: Download the previous release
+        continue-on-error: true
+        run: >
+          vpk download github --repoUrl "${{ github.server_url }}/${{ github.repository }}"
+          --token "${{ secrets.GITHUB_TOKEN }}" --channel osx -o target/macos/Releases
+      # The app gets Velopack's updater. There is no Developer ID: nothing is signed by vpk.
+      - name: Pack
+        run: >
+          vpk pack -u HimekoGit -v "${{ needs.version.outputs.version }}" -c osx -o target/macos/Releases
+          -p target/macos/HimekoGit.app -e himeko-git --packTitle HimekoGit
+          -i target/macos/AppIcon.icns --noInst
+      # The disk image holds the app vpk made (with the updater), signed ad hoc again since vpk
+      # added to it.
+      - name: Make the disk image
+        run: |
+          rm -rf target/macos/vpk-app
+          mkdir -p target/macos/vpk-app
+          ditto -x -k target/macos/Releases/HimekoGit-osx-Portable.zip target/macos/vpk-app
+          app="$(find target/macos/vpk-app -maxdepth 1 -name '*.app' | head -1)"
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          APP="$app" macos/make-dmg.sh
+          mv target/macos/HimekoGit.dmg target/macos/HimekoGit-macos.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: target/macos/HimekoGit-*.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-releases
+          path: target/macos/Releases
+          if-no-files-found: error
+
+  linux:
+    name: Linux
+    needs: version
+    # The oldest supported Ubuntu, so the AppImage runs on older glibc too.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      # A minor or major version gets its edition's icon (docs/development.md, "The icon").
+      - name: Use the edition's icon
+        shell: bash
+        run: sh scripts/use-edition-icon.sh "${{ needs.version.outputs.version }}"
+      - uses: dtolnay/rust-toolchain@stable
+      # Only read, as on Windows.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-linux
+          save-if: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Install the libraries and vpk
+        run: |
+          sudo apt-get update && sudo apt-get install -y $LINUX_LIBS
+          dotnet tool install -g vpk --version "$VPK_VERSION"
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+      # As on Windows: the previous release, for a delta package (none before the first one).
+      - name: Download the previous release
+        continue-on-error: true
+        run: >
+          vpk download github --repoUrl "${{ github.server_url }}/${{ github.repository }}"
+          --token "${{ secrets.GITHUB_TOKEN }}" --channel linux -o target/linux/Releases
+      - name: Build and pack
+        run: linux/make-appimage.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-releases
+          path: target/linux/Releases
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: [version, windows, macos, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ github.ref_name }}
+      NAME: HimekoGit ${{ needs.version.outputs.version }}
+      REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Install vpk
+        run: |
+          dotnet tool install -g vpk --version "$VPK_VERSION"
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+      # Every channel goes into one draft release, which is published once everything is in it.
+      - name: Upload the Velopack packages
+        run: |
+          for pair in windows-x64:win windows-arm64:win-arm64 macos-releases:osx linux-releases:linux; do
+            vpk upload github --repoUrl "$REPO_URL" --token "$GH_TOKEN" --merge \
+              --tag "$TAG" --releaseName "$NAME" --channel "${pair#*:}" -o "dist/${pair%%:*}"
+          done
+      - name: Upload the Mac disk image
+        run: gh release upload "$TAG" dist/macos/*.dmg --repo "$GITHUB_REPOSITORY"
+      - name: Publish the release
+        run: gh release edit "$TAG" --draft=false --latest --repo "$GITHUB_REPOSITORY"

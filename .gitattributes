@@ -1,0 +1,18 @@
+# Text files are stored with LF and checked out with LF on every OS.
+* text=auto eol=lf
+
+*.rs     text diff=rust
+*.toml   text
+*.md     text diff=markdown
+*.py     text diff=python
+*.sh     text eol=lf
+*.ps1    text
+*.rc     text
+*.plist  text
+Cargo.lock text linguist-generated
+
+# Generated from the crates' licence texts, some of which use CRLF: kept byte for byte.
+THIRD-PARTY-LICENSES.md -text linguist-generated
+
+*.png binary
+*.ico binary

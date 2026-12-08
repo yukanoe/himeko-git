@@ -1,0 +1,27 @@
+// Version resource of himeko-git.exe: the name and version Windows shows (Task Manager, Open
+// with, Properties > Details). crates/himeko-app/build.rs fills in the version from Cargo.toml
+// and adds the icon (id 1, the one GPUI loads for its windows) when windows/AppIcon.ico exists.
+1 VERSIONINFO
+FILEVERSION __VERSION_COMMAS__
+PRODUCTVERSION __VERSION_COMMAS__
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "HimekoGit"
+      VALUE "ProductName", "HimekoGit"
+      VALUE "FileVersion", "__VERSION__"
+      VALUE "ProductVersion", "__VERSION__"
+      VALUE "OriginalFilename", "himeko-git.exe"
+      VALUE "InternalName", "himeko-git"
+      VALUE "LegalCopyright", "Copyright 2026 kirishimayuu and yukanoe. Apache License 2.0."
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 0x04B0
+  END
+END

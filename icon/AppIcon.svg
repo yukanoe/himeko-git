@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512" width="512" height="512">
+  <!-- HimekoGit's emblem: three links stacked on a disc. Run scripts/make-icons.sh after changing it. -->
+  <defs>
+    <!-- One link, as in the original art: 215 by 87, 22 thick, with a thin gap around it and a
+         light edge along its sides. -->
+    <g id="shape">
+      <path fill="none" stroke="#d3cbc1" stroke-width="6" stroke-linejoin="miter" fill-rule="evenodd" d="M0,0 H215 V87 H0 Z M22,22 V65 H193 V22 Z"/>
+      <path fill="#1d1528" fill-rule="evenodd" d="M0,0 H215 V87 H0 Z M22,22 V65 H193 V22 Z"/>
+      <path fill="none" stroke="#a39b92" stroke-width="2.5" stroke-linejoin="miter" fill-rule="evenodd" d="M1.25,1.25 H213.75 V85.75 H1.25 Z M20.75,20.75 V66.25 H194.25 V20.75 Z"/>
+    </g>
+    <!-- The upper-left link, where the original art has it; the other two are it turned by 120°. -->
+    <g id="link" transform="matrix(0.7554 0.6555 -0.6555 0.7554 166.5 83) translate(-10 0)">
+      <use xlink:href="#shape"/>
+    </g>
+    <!-- The disc's face: warm grey, lit from above, darker towards the rim. -->
+    <radialGradient id="face" cx="50%" cy="38%" r="62%">
+      <stop offset="0" stop-color="#e9e4dc"/>
+      <stop offset="0.65" stop-color="#d6cfc5"/>
+      <stop offset="1" stop-color="#ada59c"/>
+    </radialGradient>
+  </defs>
+  <circle cx="256" cy="256" r="254" fill="#1d1528"/>
+  <circle cx="256" cy="256" r="240" fill="none" stroke="#9a6cff" stroke-width="9"/>
+  <circle cx="256" cy="256" r="235.5" fill="url(#face)"/>
+  <!-- A groove inside the rim: a dark line with a light one below it. -->
+  <circle cx="256" cy="256" r="211" fill="none" stroke="#8c847b" stroke-width="2"/>
+  <circle cx="256" cy="256" r="212.8" fill="none" stroke="#cfc7bd" stroke-width="1.2"/>
+  <!-- Each link lies on the one before it. -->
+  <g transform="translate(256 256) scale(0.94) translate(-256 -256)">
+    <use xlink:href="#link"/>
+    <use xlink:href="#link" transform="rotate(120 256 256)"/>
+    <use xlink:href="#link" transform="rotate(240 256 256)"/>
+  </g>
+</svg>

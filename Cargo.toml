@@ -1,0 +1,39 @@
+[workspace]
+resolver = "3"
+members = ["crates/himeko-core", "crates/himeko-app"]
+
+[workspace.package]
+version = "0.1.16"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+authors = ["kirishimayuu", "yukanoe"]
+repository = "https://github.com/yukanoe/himeko-git"
+
+[workspace.dependencies]
+himeko-core = { path = "crates/himeko-core" }
+# Styled components on a pinned GPUI release (re-exports gpui).
+gpui-kit = "0.12"
+anyhow = "1"
+
+# GPUI callbacks and views make long types and argument lists; splitting them only adds names.
+[workspace.lints.clippy]
+type_complexity = "allow"
+too_many_arguments = "allow"
+
+# Dependencies (GPUI above all) optimized in dev builds too, so the UI scrolls smoothly under
+# `cargo run`; the workspace's own crates stay unoptimized and quick to rebuild. Debug info
+# and debug assertions are kept everywhere.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+# GPUI's Windows platform with the vsync thread idle while no window can be shown (minimized,
+# hidden): upstream's wakes the UI thread every frame regardless (zed-industries/zed#66221; drop
+# this once that is fixed). What the fork changes, and how to move it to a newer release: its README.
+[patch.crates-io]
+gpui-pre-windows = { git = "https://github.com/yukanoe/gpui-pre-windows", rev = "c46eea5f311be071b25a65ce0847727e9582e6b9" }

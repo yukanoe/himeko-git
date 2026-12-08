@@ -1,0 +1,111 @@
+# Checks the formatting, then lints, builds and tests on Windows, macOS and Linux, the platforms
+# the app ships for. Clippy's warnings fail the build. A change to the documentation alone skips
+# them, and the "CI" job then passes: require that one job, not the others, to merge.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # By hand (Actions › CI › Run workflow, or `gh workflow run CI --ref main`): for a commit on main
+  # whose run failed to start, since a release waits for main's CI to pass (release.yml).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request stops its older run. On main each commit has a group of its own,
+# so every commit's run goes to the end: the commit may be the one tagged for a release.
+concurrency:
+  group: ci-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # What GPUI builds against on Linux (the same list as in release.yml and docs/development.md).
+  LINUX_LIBS: >-
+    libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev
+    libfontconfig-dev libfreetype-dev libvulkan-dev pkg-config
+
+jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      # code=false only when every changed file is documentation, which nothing here reads.
+      - id: files
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          code=true
+          if files="$(git diff --name-only "$BASE...$HEAD" 2>/dev/null)" && [ -n "$files" ]; then
+            code=false
+            for f in $files; do
+              case "$f" in
+                *.md | docs/* | LICENSE | NOTICE) ;;
+                *) code=true ;;
+              esac
+            done
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
+  fmt:
+    name: Format
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all -- --check
+
+  test:
+    name: Test (${{ matrix.os }})
+    needs: fmt
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      # Saved on main only: a pull request restores main's cache, and one it saved no other
+      # pull request could use.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install the Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y $LINUX_LIBS
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Build
+        run: cargo build --workspace --all-targets --locked
+      - name: Test
+        run: cargo test --workspace --locked
+
+  # The one check to require: it passes when the jobs above passed or were skipped.
+  ci:
+    name: CI
+    needs: [changes, fmt, test]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do
+            case "$r" in success | skipped) ;; *) exit 1 ;; esac
+          done

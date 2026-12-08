@@ -1,0 +1,89 @@
+# The compiled dependencies the release restores (Swatinem/rust-cache), made here on main.
+#
+# A run can restore a cache of its own branch or tag, or of the default branch: a release tag
+# never sees the cache of the tag before it, so every release compiled all the dependencies from
+# nothing, then saved a cache nobody could use. The release now only reads (save-if: false), and
+# this workflow keeps one cache per release build on main. Each job builds exactly what the
+# release builds, on the same runner and with the same env, or the cache key would not match.
+#
+# The workspace's own crates are never cached, so a cache only goes stale when the dependencies or
+# the toolchain change: Cargo.lock and the manifests on a push, a new stable Rust on the daily run.
+# When the cache for the current state already exists, a job ends after looking it up.
+# CI's test caches are not made here: CI saves them itself, on its runs on main.
+name: Build cache
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Cargo.lock
+      - '**/Cargo.toml'
+      - .github/workflows/cache.yml
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-cache
+
+# As in release.yml: rust-cache puts the CARGO_* and RUST* variables in its key.
+env:
+  CARGO_TERM_COLOR: always
+  # What GPUI builds against on Linux (the same list as in ci.yml and release.yml).
+  LINUX_LIBS: >-
+    libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev
+    libfontconfig-dev libfreetype-dev libvulkan-dev pkg-config
+
+jobs:
+  cache:
+    name: Cache (${{ matrix.key }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - key: release-windows-x64
+            os: windows-latest
+            targets: x86_64-pc-windows-msvc
+          - key: release-windows-arm64
+            os: windows-latest
+            targets: aarch64-pc-windows-msvc
+          - key: release-macos
+            os: macos-latest
+            targets: aarch64-apple-darwin, x86_64-apple-darwin
+          - key: release-linux
+            os: ubuntu-22.04
+            targets: ''
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+      - uses: Swatinem/rust-cache@v2
+        id: cache
+        with:
+          shared-key: ${{ matrix.key }}
+          # Only looks: an exact hit needs no build; anything else is built and saved at the end.
+          lookup-only: true
+      # The release's own builds (windows/common.ps1, macos/build.sh, linux/make-appimage.sh).
+      - name: Build (Windows)
+        if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          . windows/common.ps1
+          Build-HimekoApp '${{ matrix.targets }}' | Out-Null
+      - name: Build (macOS)
+        if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'macOS'
+        run: |
+          export MACOSX_DEPLOYMENT_TARGET=12.0 # as in macos/build.sh
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release -p himeko-app --target "$target"
+          done
+      - name: Build (Linux)
+        if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y $LINUX_LIBS
+          cargo build --release --locked -p himeko-app
