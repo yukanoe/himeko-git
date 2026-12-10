@@ -267,6 +267,11 @@ impl Workspace {
                                     n => format!("Commit {n} files"),
                                 })
                                 .disabled(!can_commit)
+                                .tooltip(if cfg!(target_os = "macos") {
+                                    "Commit the staged changes (Cmd+Enter in the message)"
+                                } else {
+                                    "Commit the staged changes (Ctrl+Enter in the message)"
+                                })
                                 .on_click(cx.listener(|this, _, window, cx| this.commit_staged(window, cx))),
                         ),
                     ),
