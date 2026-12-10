@@ -36,11 +36,21 @@ pub enum FileDiff {
 }
 
 /// The diff of `file` in commit `id` against `base` (its first parent; `None` for a root commit).
-pub fn load(repo: &Repository, base: Option<&str>, id: &str, file: &FileChange) -> Result<FileDiff> {
+/// With `ignore_whitespace`, lines that differ only in whitespace are not changes (`git diff -w`).
+pub fn load(
+    repo: &Repository,
+    base: Option<&str>,
+    id: &str,
+    file: &FileChange,
+    ignore_whitespace: bool,
+) -> Result<FileDiff> {
     let mut args: Vec<&str> = match base {
         Some(base) => vec!["diff", "--no-color", "--no-ext-diff", "-M", base, id],
         None => vec!["show", "--format=", "--no-color", "--no-ext-diff", "-M", id],
     };
+    if ignore_whitespace {
+        args.push("--ignore-all-space");
+    }
     args.push("--");
     if let Some(old) = &file.old_path {
         args.push(old);
@@ -50,11 +60,11 @@ pub fn load(repo: &Repository, base: Option<&str>, id: &str, file: &FileChange) 
 }
 
 /// The diff of `file` as `details` lists it: against the commit's first parent, or, for a
-/// stash's untracked file, the whole file as added.
-pub fn of(repo: &Repository, details: &CommitDetails, file: &FileChange) -> Result<FileDiff> {
+/// stash's untracked file, the whole file as added. `ignore_whitespace` as for [`load`].
+pub fn of(repo: &Repository, details: &CommitDetails, file: &FileChange, ignore_whitespace: bool) -> Result<FileDiff> {
     match (&details.untracked_commit, file.kind) {
-        (Some(untracked), ChangeKind::Untracked) => load(repo, None, untracked, file),
-        _ => load(repo, details.base(), &details.id, file),
+        (Some(untracked), ChangeKind::Untracked) => load(repo, None, untracked, file, ignore_whitespace),
+        _ => load(repo, details.base(), &details.id, file, ignore_whitespace),
     }
 }
 

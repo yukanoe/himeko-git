@@ -75,7 +75,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Lists the other branches to compare `to` with.
+    /// Lists the other branches, then the tags, to compare `to` with.
     pub(crate) fn pick_compare(&mut self, to: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(history) = self.history() else { return };
         let refs = &history.refs;
@@ -85,7 +85,11 @@ impl Workspace {
             names.sort_by_key(|n| n != default);
         }
         names.extend(refs.remotes.values().flatten().map(|rb| rb.name.clone()));
-        names.retain(|n| *n != to);
+        let branch_count = names.len();
+        // Tags too: what a branch has gained since a release.
+        names.extend(refs.tags.iter().map(|t| t.name.clone()));
+        let is_tag: Vec<bool> = (0..names.len()).map(|ix| ix >= branch_count).collect();
+        let (names, is_tag): (Vec<String>, Vec<bool>) = names.into_iter().zip(is_tag).filter(|(n, _)| *n != to).unzip();
         let workspace = cx.entity().downgrade();
         window.open_dialog(cx, move |dialog, _, cx| {
             let (hover, muted) = (cx.theme().list_hover, cx.theme().muted_foreground);
@@ -102,7 +106,11 @@ impl Workspace {
                     .text_sm()
                     .cursor_pointer()
                     .hover(|s| s.bg(hover))
-                    .child(div().flex_none().text_color(muted).child(IconName::GitBranch))
+                    .child(div().flex_none().text_color(muted).child(if is_tag[ix] {
+                        IconName::Tag
+                    } else {
+                        IconName::GitBranch
+                    }))
                     .child(div().flex_1().min_w_0().truncate().child(name.clone()))
                     .on_click(move |_, window, cx| {
                         window.close_dialog(cx);
@@ -114,7 +122,7 @@ impl Workspace {
                 .title(format!("Compare {to} with…"))
                 .w(px(420.))
                 .child(div().text_sm().text_color(muted).pb_2().child(format!(
-                    "Shows what {to} changes since it left the branch picked, as its pull request would."
+                    "Shows what {to} changes since it left the branch or tag picked, as its pull request would."
                 )))
                 .child(div().flex().flex_col().max_h(px(360.)).overflow_y_scrollbar().children(rows))
         });

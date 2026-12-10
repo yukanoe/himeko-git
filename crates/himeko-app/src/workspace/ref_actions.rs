@@ -272,6 +272,27 @@ impl Workspace {
         );
     }
 
+    /// Deletes tag `name` on the remote tags are pushed to, after asking; the local tag stays.
+    pub(crate) fn delete_remote_tag(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(remote_name) = self.tag_remote() else { return };
+        self.confirm(
+            format!("Delete tag {name} on {remote_name}?").into(),
+            format!("The tag will be deleted on {remote_name} for everyone who uses it. The local tag stays.").into(),
+            "Delete",
+            Rc::new(move |this, window, cx| {
+                let (remote_name, name) = (remote_name.clone(), name.clone());
+                this.run_net(
+                    NetKind::Push,
+                    move |repo, cancel| remote::delete_remote_tag(repo, &remote_name, &name, cancel),
+                    window,
+                    cx,
+                );
+            }),
+            window,
+            cx,
+        );
+    }
+
     /// The remote tags are pushed to: `origin`, else the only (first) one.
     pub(crate) fn tag_remote(&self) -> Option<String> {
         let remotes = &self.history()?.refs.remotes;

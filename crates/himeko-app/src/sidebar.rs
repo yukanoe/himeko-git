@@ -946,13 +946,29 @@ fn build_menu(
             if let Some(m) = merge_into(name) {
                 menu = menu.item(m);
             }
+            if !current.is_empty() {
+                // A tag is usually behind the branch: what the branch has gained since it.
+                let (since, to) = (name.clone(), current.to_owned());
+                menu = menu.separator().item(item(
+                    format!("Compare '{current}' since {name}"),
+                    Box::new(move |this, _, cx| this.compare_branches(since.clone(), to.clone(), cx)),
+                ));
+            }
             menu = menu.separator().item(new_branch());
             if let Some(remote) = tag_remote {
-                let push = name.clone();
-                menu = menu.item(item(
-                    format!("Push to {remote}"),
-                    Box::new(move |this, window, cx| this.push_tag(push.clone(), window, cx)),
-                ));
+                let (push, delete_there) = (name.clone(), name.clone());
+                menu = menu
+                    .item(item(
+                        format!("Push to {remote}"),
+                        Box::new(move |this, window, cx| this.push_tag(push.clone(), window, cx)),
+                    ))
+                    .item(
+                        item(
+                            format!("Delete on {remote}…"),
+                            Box::new(move |this, window, cx| this.delete_remote_tag(delete_there.clone(), window, cx)),
+                        )
+                        .danger(),
+                    );
             }
             let delete = name.clone();
             menu.item(

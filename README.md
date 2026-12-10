@@ -25,7 +25,9 @@ simple as it can be (KISS: keep it simple, stupid).
 
 ## Features
 
-- **History:** view and search history and diffs, file history.
+- **History:** view and search history and diffs, file history; find text in a diff, hide
+  whitespace-only changes, see a changed picture before and after; compare a branch with another
+  branch or a tag.
 - **Branches and tags:** checkout, create, rename and delete, also on a remote; merge, rebase
   (when turned on; the default branch only if allowed too) and reset, with conflict resolution.
 - **Remotes:** fetch (also every 30 minutes, quietly; how often is a setting), pull (fast-forward
@@ -112,6 +114,7 @@ Ctrl on Windows and Linux, Cmd on macOS.
 |---|---|
 | F5, Ctrl+R | Read the repository again |
 | Ctrl+F | Search the history (Enter: next match, Shift+Enter: previous) |
+| Ctrl+Alt+F (Cmd+Option+F), Esc | Find text in the diff shown (Enter: next match, Shift+Enter: previous), close it |
 | Up, Down | Select the previous or next commit |
 | Ctrl+Shift+E, Esc | Give the selected commit's files and diffs the whole window, go back |
 | Ctrl+1, Ctrl+2 | Show the history, the local changes |

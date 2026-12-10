@@ -66,13 +66,18 @@ mod tests {
         let mut files: Vec<_> = d.files.iter().map(|f| (f.path.as_str(), f.kind)).collect();
         files.sort_by_key(|f| f.0);
         assert_eq!(files, [("feature.txt", ChangeKind::Added), ("shared.txt", ChangeKind::Modified)]);
-        let diff = crate::diff::of(&repo, &d, &d.files[0]).unwrap();
+        let diff = crate::diff::of(&repo, &d, &d.files[0], false).unwrap();
         assert!(matches!(diff, crate::diff::FileDiff::Text(_)));
 
         // The other way round: only what main did since feature left it.
         let back = details(&repo, "feature", "main").unwrap();
         assert_eq!(back.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["main-only.txt"]);
         assert!(details(&repo, "main", "no-such-branch").is_err());
+
+        // From a tag (an annotated one too): what the branch gained since it.
+        g(&["tag", "-a", "-m", "release", "v1", "feature~1"]);
+        let since = details(&repo, "v1", "feature").unwrap();
+        assert_eq!(since.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["feature.txt"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
