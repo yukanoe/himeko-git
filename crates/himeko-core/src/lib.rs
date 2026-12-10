@@ -3,6 +3,7 @@
 
 pub mod askpass;
 pub mod avatar;
+pub mod binary;
 pub mod clone;
 pub mod compare;
 pub mod details;

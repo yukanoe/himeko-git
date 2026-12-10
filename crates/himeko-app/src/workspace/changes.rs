@@ -15,6 +15,7 @@ use gpui_kit::{
     AnyElement, App, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, UniformListScrollHandle, Window, div, px, uniform_list,
 };
+use himeko_core::binary;
 use himeko_core::details::{ChangeKind, FileChange};
 use himeko_core::worktree::{self, HunkAction, WorkingChanges};
 
@@ -87,7 +88,11 @@ impl Workspace {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    worktree::diff(&repo, &file, staged).map(|d| crate::diff_view::decorate(&file.path, d, dark))
+                    worktree::diff(&repo, &file, staged).map(|d| {
+                        crate::diff_view::decorate_file(&file.path, d, dark, |bytes| {
+                            binary::load(&repo, binary::worktree_sides(&file, staged), bytes)
+                        })
+                    })
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -419,7 +424,17 @@ impl Workspace {
             Pending::Loaded(d) => {
                 let buttons = self.hunk_buttons(cx);
                 let on_number = self.line_number_click(&d.path, cx);
-                super::diff_list("change-diff", d.clone(), &self.change_diff_scroll, buttons, on_number, cx)
+                let found = self.found_in(d, cx).map(|hits| (self.current_hit(&hits), hits));
+                let bar = self.diff_bar(d, false, cx);
+                let list =
+                    super::diff_list("change-diff", d.clone(), &self.change_diff_scroll, buttons, on_number, found, cx);
+                div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .child(bar)
+                    .child(div().flex_1().min_h_0().child(list))
+                    .into_any_element()
             }
         }
     }

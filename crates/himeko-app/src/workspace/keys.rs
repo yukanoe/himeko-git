@@ -11,6 +11,8 @@ gpui_kit::actions!(
         Refresh,
         /// Puts the cursor in the history's search box.
         Find,
+        /// Opens the find box above the diff on screen.
+        FindInDiff,
         /// Picks a repository folder to open.
         OpenRepository,
         /// Shows the history.
@@ -32,7 +34,7 @@ gpui_kit::actions!(
         CopySelection,
         /// Gives the selected commit's files and diffs the whole window, or takes it back.
         ToggleWide,
-        /// Back from a widened commit to the history (Esc).
+        /// Closes the diff's find box, else goes back from a widened commit to the history (Esc).
         Narrow,
     ]
 );
@@ -53,6 +55,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("f5", Refresh, ctx),
         KeyBinding::new(primary!("r"), Refresh, ctx),
         KeyBinding::new(primary!("f"), Find, ctx),
+        KeyBinding::new(primary!("alt-f"), FindInDiff, ctx),
         KeyBinding::new(primary!("o"), OpenRepository, ctx),
         KeyBinding::new(primary!("1"), ShowHistory, ctx),
         KeyBinding::new(primary!("2"), ShowChanges, ctx),
@@ -90,7 +93,12 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &Push, window, cx| this.push(window, cx)))
             .on_action(|_: &OpenSettings, _, cx| crate::settings_window::open(cx))
             .on_action(cx.listener(|this, _: &ToggleWide, _, cx| this.toggle_wide(cx)))
-            .on_action(cx.listener(|this, _: &Narrow, _, cx| this.narrow(cx)))
+            .on_action(cx.listener(|this, _: &FindInDiff, window, cx| this.open_diff_find(window, cx)))
+            .on_action(cx.listener(|this, _: &Narrow, window, cx| {
+                if !this.close_diff_find(window, cx) {
+                    this.narrow(cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &CopySelection, window, cx| this.copy_selection(window, cx)))
             .on_action(cx.listener(|this, _: &NewBranch, window, cx| {
                 if this.history().is_some_and(|h| !h.commits.is_empty()) {

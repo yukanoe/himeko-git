@@ -29,6 +29,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, TitlebarOptions, UniformListScrollHandle,
     WeakEntity, Window, WindowBounds, WindowOptions, div, px, size, uniform_list,
 };
+use himeko_core::binary;
 use himeko_core::details::{self, CommitDetails};
 use himeko_core::diff::{self, DiffLine, FileDiff};
 use himeko_core::file_tree::{self, TreeRow};
@@ -49,6 +50,7 @@ use crate::{details_pane, merge_banner, sidebar};
 mod branch_compare;
 mod changes;
 mod clone_dialog;
+mod diff_find;
 mod gone_branches;
 pub(crate) mod keys;
 mod prompts;
@@ -224,6 +226,10 @@ pub struct Workspace {
     /// The diff line number clicked last (file, side, number): a Shift-click copies the lines
     /// from it to the one clicked.
     line_anchor: Option<(String, details_pane::LineSide, u32)>,
+    /// A commit's diffs leave out changes that are whitespace only (`git diff -w`).
+    ignore_whitespace: bool,
+    /// The find box above the diffs.
+    diff_find: diff_find::DiffFind,
 }
 
 /// What was clicked last, for Cmd/Ctrl+C (see `keys`).
@@ -318,7 +324,10 @@ impl Workspace {
                 }
                 cx.notify();
             });
+        let diff_find = diff_find::DiffFind::new(window, cx);
         Self {
+            ignore_whitespace: false,
+            diff_find,
             view: View::History,
             change_sel: None,
             change_diff: Pending::None,
@@ -1951,6 +1960,7 @@ impl Workspace {
         let folded = self.folded_dirs.clone();
         let wanted = self.pending_file.take();
         let dark = crate::style::is_dark(cx);
+        let ignore_whitespace = self.ignore_whitespace;
         self._diff_load = None;
         cx.notify();
         self._details_load = Some(cx.spawn(async move |this, cx| {
@@ -1968,7 +1978,7 @@ impl Workspace {
                     });
                     let diff = first.map(|ix| {
                         let file = &d.files[ix];
-                        diff::of(&repo, &d, file).map(|diff| shown::decorate(&file.path, diff, dark))
+                        read_diff(&repo, &d, file, ignore_whitespace, dark)
                     });
                     anyhow::Ok((d, rows, first, diff))
                 })
@@ -2023,14 +2033,19 @@ impl Workspace {
         // The file is marked at once; the previous diff stays until the new one is read.
         self.selected_file = Some(ix);
         let dark = crate::style::is_dark(cx);
+        let ignore_whitespace = self.ignore_whitespace;
+        let same_file = matches!(&self.diff, Pending::Loaded(d) if d.path == file.path);
         cx.notify();
         self._diff_load = Some(cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { diff::of(&repo, &details, &file).map(|d| shown::decorate(&file.path, d, dark)) })
+                .spawn(async move { read_diff(&repo, &details, &file, ignore_whitespace, dark) })
                 .await;
             this.update(cx, |this, cx| {
-                this.diff_scroll = UniformListScrollHandle::new();
+                // The same file read again (whitespace shown or not): it keeps its place.
+                if !same_file {
+                    this.diff_scroll = UniformListScrollHandle::new();
+                }
                 this.diff = match result {
                     Ok(d) => Pending::Loaded(Rc::new(d)),
                     Err(e) => Pending::Failed(format!("{e:#}").into()),
@@ -2652,12 +2667,37 @@ impl Workspace {
             Pending::Failed(e) => return details_pane::note(e.clone(), cx),
             Pending::Loaded(d) => d.clone(),
         };
-        if matches!(diff.diff, FileDiff::Empty) {
-            return details_pane::note("No content changes (renamed or mode changed)", cx);
-        }
-        let on_number = self.line_number_click(&diff.path, cx);
-        diff_list("diff", diff, &self.diff_scroll, None, on_number, cx)
+        let bar = self.diff_bar(&diff, true, cx);
+        let body = if matches!(diff.diff, FileDiff::Empty) {
+            details_pane::note(
+                if self.ignore_whitespace {
+                    "No changes besides whitespace (whitespace is ignored)"
+                } else {
+                    "No content changes (renamed or mode changed)"
+                },
+                cx,
+            )
+        } else {
+            let on_number = self.line_number_click(&diff.path, cx);
+            let found = self.found_in(&diff, cx).map(|hits| (self.current_hit(&hits), hits));
+            diff_list("diff", diff, &self.diff_scroll, None, on_number, found, cx)
+        };
+        div().size_full().flex().flex_col().child(bar).child(div().flex_1().min_h_0().child(body)).into_any_element()
     }
+}
+
+/// The diff of `file` in `details` as shown, with a binary file's versions.
+fn read_diff(
+    repo: &Repository,
+    details: &CommitDetails,
+    file: &details::FileChange,
+    ignore_whitespace: bool,
+    dark: bool,
+) -> anyhow::Result<ShownDiff> {
+    let diff = diff::of(repo, details, file, ignore_whitespace)?;
+    Ok(shown::decorate_file(&file.path, diff, dark, |bytes| {
+        binary::load(repo, binary::commit_sides(details, file), bytes)
+    }))
 }
 
 /// A diff's lines, or a note for a binary or empty one. It scrolls both ways, and marks where
@@ -2671,10 +2711,11 @@ fn diff_list(
     scroll: &UniformListScrollHandle,
     hunk_buttons: Option<HunkButtons>,
     on_number: details_pane::LineNumberClick,
+    found: Option<(Option<usize>, diff_find::Hits)>,
     cx: &App,
 ) -> AnyElement {
     let lines = match &diff.diff {
-        FileDiff::Binary => return details_pane::note("Binary file", cx),
+        FileDiff::Binary => return details_pane::binary_view(diff.binary.as_ref(), cx),
         FileDiff::Empty => return details_pane::note("No content changes", cx),
         FileDiff::Text(l) => l,
     };
@@ -2705,6 +2746,18 @@ fn diff_list(
             .collect(),
     );
     let shown = diff.clone();
+    // Per line, where the find box's text is in it, the match shown now in a stronger color.
+    let found_bg = cx.theme().warning.opacity(0.3);
+    let current_bg = cx.theme().warning.opacity(0.75);
+    let mut found_by_line: std::collections::HashMap<usize, Vec<(Range<usize>, gpui_kit::Hsla)>> =
+        std::collections::HashMap::new();
+    if let Some((current, hits)) = &found {
+        for (n, (line, range)) in hits.iter().enumerate() {
+            let bg = if Some(n) == *current { current_bg } else { found_bg };
+            found_by_line.entry(*line).or_default().push((range.clone(), bg));
+        }
+    }
+    let found_by_line = Rc::new(found_by_line);
     // One empty row past the last line: the horizontal scrollbar lies over the list's bottom
     // edge, and would cover the last line otherwise.
     let list = uniform_list(id, count + 1, move |range: Range<usize>, _window, cx: &mut App| {
@@ -2717,7 +2770,10 @@ fn diff_list(
                     let buttons = buttons(hunk_of[ix], cx);
                     details_pane::hunk_row(header, buttons, cx)
                 }
-                (Some(line), _) => details_pane::diff_row(line, shown.lines.get(ix), sides, (id, ix), &on_number, cx),
+                (Some(line), _) => {
+                    let found = found_by_line.get(&ix).map(Vec::as_slice).unwrap_or_default();
+                    details_pane::diff_row(line, shown.lines.get(ix), found, sides, (id, ix), &on_number, cx)
+                }
             })
             .collect()
     })

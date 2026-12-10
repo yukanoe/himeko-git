@@ -8,13 +8,14 @@ use std::ops::Range;
 
 use gpui_kit::{
     AnyElement, App, Div, ElementId, FontWeight, HighlightStyle, Hsla, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, SharedString, Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    MouseButton, ObjectFit, ParentElement as _, SharedString, Styled as _, StyledImage as _, Window, div, img,
+    prelude::FluentBuilder as _, px,
 };
 use himeko_core::details::{ChangeKind, CommitDetails, FileChange};
 use himeko_core::diff::DiffLine;
 use himeko_core::log::Commit;
 
-use crate::diff_view::{LineLook, shown_text};
+use crate::diff_view::{BinaryLook, LineLook, SideLook, format_size, shown_text};
 use crate::style::{self, MONO};
 
 pub const FILE_ROW_HEIGHT: f32 = 24.;
@@ -228,12 +229,14 @@ pub fn change_row(file: &FileChange, selected: bool, cx: &App) -> Div {
 /// One row of the diff: old and new line numbers, then the text on a colored background.
 /// One row of the diff: line numbers (old, new; a side the diff does not have is left out), then
 /// the text on a colored background, in syntax colors with the changed part of a paired line
-/// marked. The text can be selected and copied (Cmd/Ctrl+C), across rows, without the numbers
+/// marked, and `found` (matches of the find box, each with its background) over that. The text
+/// can be selected and copied (Cmd/Ctrl+C), across rows, without the numbers
 /// and the +/- signs; `id` and `ix` tell the rows apart. A click on a line number calls
 /// `on_number`.
 pub fn diff_row(
     line: &DiffLine,
     look: Option<&LineLook>,
+    found: &[(Range<usize>, Hsla)],
     (old_side, new_side): (bool, bool),
     (id, ix): (&'static str, usize),
     on_number: &LineNumberClick,
@@ -279,7 +282,8 @@ pub fn diff_row(
     let plain = |s: &str| div().flex_none().pr_4().whitespace_nowrap().child(shown_text(s));
     let styled = |s: &str, changed_bg: Hsla| {
         let text = shown_text(s);
-        let runs = look.map(|l| runs(&l.colors, l.changed.clone(), changed_bg, text.len())).unwrap_or_default();
+        let (colors, changed) = look.map(|l| (l.colors.as_slice(), l.changed.clone())).unwrap_or_default();
+        let runs = runs(colors, changed, changed_bg, found, text.len());
         div().flex_none().pr_4().whitespace_nowrap().child(
             SelectableText::new(ElementId::NamedInteger(id.into(), ix as u64), text)
                 .document_order(ix as u64)
@@ -332,17 +336,20 @@ pub type LineNumberClick = std::rc::Rc<dyn Fn(LineSide, u32, bool, &mut Window, 
 /// Width of one line-number column of the diff.
 const NUMBER_WIDTH: f32 = 44.;
 
-/// Highlight runs for a line `len` bytes long: its syntax colors, and `changed_bg` behind the
-/// changed part; cut where either starts or ends, so runs never overlap.
+/// Highlight runs for a line `len` bytes long: its syntax colors, `changed_bg` behind the
+/// changed part, and the backgrounds of `found` over that; cut where any starts or ends, so runs
+/// never overlap.
 fn runs(
     colors: &[(Range<usize>, Hsla)],
     changed: Option<Range<usize>>,
     changed_bg: Hsla,
+    found: &[(Range<usize>, Hsla)],
     len: usize,
 ) -> Vec<(Range<usize>, HighlightStyle)> {
     let changed = changed.filter(|c| c.start < c.end && c.end <= len);
     let mut cuts: Vec<usize> = colors.iter().flat_map(|(r, _)| [r.start, r.end]).collect();
     cuts.extend(changed.iter().flat_map(|c| [c.start, c.end]));
+    cuts.extend(found.iter().flat_map(|(r, _)| [r.start, r.end]));
     cuts.extend([0, len]);
     cuts.retain(|&c| c <= len);
     cuts.sort_unstable();
@@ -351,7 +358,11 @@ fn runs(
         .filter_map(|w| {
             let (a, b) = (w[0], w[1]);
             let color = colors.iter().find(|(r, _)| r.start <= a && b <= r.end).map(|(_, c)| *c);
-            let background_color = changed.as_ref().filter(|c| c.start <= a && b <= c.end).map(|_| changed_bg);
+            let background_color = found
+                .iter()
+                .find(|(r, _)| r.start <= a && b <= r.end)
+                .map(|(_, bg)| *bg)
+                .or_else(|| changed.as_ref().filter(|c| c.start <= a && b <= c.end).map(|_| changed_bg));
             (color.is_some() || background_color.is_some())
                 .then(|| (a..b, HighlightStyle { color, background_color, ..Default::default() }))
         })
@@ -391,6 +402,58 @@ fn change_bar(color: Hsla) -> Div {
 
 fn sign(s: &'static str) -> Div {
     div().w(px(16.)).flex_none().child(s)
+}
+
+/// A binary file's change: its sizes before and after and, for a picture, the two pictures side
+/// by side.
+pub fn binary_view(binary: Option<&BinaryLook>, cx: &App) -> AnyElement {
+    let Some(b) = binary else { return note("Binary file", cx) };
+    let summary = match (&b.old, &b.new) {
+        (Some(old), Some(new)) => format!("Binary file: {} → {}", format_size(old.size), format_size(new.size)),
+        (None, Some(new)) => format!("Binary file added: {}", format_size(new.size)),
+        (Some(old), None) => format!("Binary file deleted: {}", format_size(old.size)),
+        (None, None) => "Binary file".to_owned(),
+    };
+    let pictured = [&b.old, &b.new].iter().any(|s| s.as_ref().is_some_and(|s| s.picture.is_some()));
+    if !pictured {
+        return note(summary, cx);
+    }
+    let theme = cx.theme();
+    let (muted, border) = (theme.muted_foreground, theme.border);
+    let side = |label: &str, look: &Option<SideLook>| {
+        let look = look.as_ref()?;
+        let picture = look.picture.clone();
+        Some(
+            div()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .flex_none()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(format!("{label} · {}", format_size(look.size))),
+                )
+                .child(div().flex_1().min_h_0().p_2().rounded(px(6.)).border_1().border_color(border).map(|d| {
+                    match picture {
+                        Some(picture) => d.child(img(picture).size_full().object_fit(ObjectFit::ScaleDown)),
+                        None => d.flex().items_center().justify_center().text_xs().text_color(muted).child("Not shown"),
+                    }
+                })),
+        )
+    };
+    div()
+        .size_full()
+        .p_3()
+        .flex()
+        .gap_3()
+        .children(side("Before", &b.old))
+        .children(side("After", &b.new))
+        .into_any_element()
 }
 
 /// A centered note filling the pane (loading, binary file, errors, …).

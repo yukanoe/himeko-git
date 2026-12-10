@@ -66,7 +66,7 @@ mod tests {
         let mut files: Vec<_> = d.files.iter().map(|f| (f.path.as_str(), f.kind)).collect();
         files.sort_by_key(|f| f.0);
         assert_eq!(files, [("feature.txt", ChangeKind::Added), ("shared.txt", ChangeKind::Modified)]);
-        let diff = crate::diff::of(&repo, &d, &d.files[0]).unwrap();
+        let diff = crate::diff::of(&repo, &d, &d.files[0], false).unwrap();
         assert!(matches!(diff, crate::diff::FileDiff::Text(_)));
 
         // The other way round: only what main did since feature left it.

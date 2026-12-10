@@ -2,10 +2,11 @@
 //! syntax colors for each line and the part of a changed line that differs from its pair.
 
 use std::ops::Range;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
-use gpui_kit::{Hsla, Rgba};
+use gpui_kit::{Hsla, Image, ImageFormat, Rgba};
+use himeko_core::binary::{self, BinaryChange};
 use himeko_core::diff::{DiffLine, FileDiff};
 use syntect::easy::HighlightLines;
 use syntect::highlighting::Theme;
@@ -28,6 +29,20 @@ pub struct ShownDiff {
     /// one no new side, and the column for that side is left out.
     pub old_side: bool,
     pub new_side: bool,
+    /// Of a binary file: its versions' sizes and, for a picture, the pictures.
+    pub binary: Option<BinaryLook>,
+}
+
+/// The two versions of a binary file as shown; `None` for a side the change does not have.
+pub struct BinaryLook {
+    pub old: Option<SideLook>,
+    pub new: Option<SideLook>,
+}
+
+pub struct SideLook {
+    pub size: u64,
+    /// The picture, when the file is one in a format that can be drawn.
+    pub picture: Option<Arc<Image>>,
 }
 
 #[derive(Default)]
@@ -47,7 +62,14 @@ pub fn shown_text(text: &str) -> String {
 /// Colors and changed parts for `diff` of the file at `path`, in the dark or light palette.
 pub fn decorate(path: &str, diff: FileDiff, dark: bool) -> ShownDiff {
     let FileDiff::Text(lines) = &diff else {
-        return ShownDiff { path: path.to_owned(), diff, lines: Vec::new(), old_side: true, new_side: true };
+        return ShownDiff {
+            path: path.to_owned(),
+            diff,
+            lines: Vec::new(),
+            old_side: true,
+            new_side: true,
+            binary: None,
+        };
     };
     let old_side = lines.iter().any(|l| matches!(l, DiffLine::Context { .. } | DiffLine::Removed { .. }));
     let new_side = lines.iter().any(|l| matches!(l, DiffLine::Context { .. } | DiffLine::Added { .. }));
@@ -56,7 +78,54 @@ pub fn decorate(path: &str, diff: FileDiff, dark: bool) -> ShownDiff {
         color(path, lines, dark, &mut looks);
     }
     mark_changes(lines, &mut looks);
-    ShownDiff { path: path.to_owned(), diff, lines: looks, old_side, new_side }
+    ShownDiff { path: path.to_owned(), diff, lines: looks, old_side, new_side, binary: None }
+}
+
+/// [`decorate`], and for a binary file its versions as `read` gives them: `read` is told whether
+/// to read their bytes too (the file is a picture).
+pub fn decorate_file(path: &str, diff: FileDiff, dark: bool, read: impl FnOnce(bool) -> BinaryChange) -> ShownDiff {
+    let binary = matches!(diff, FileDiff::Binary).then(|| binary_look(read(binary::is_picture(path))));
+    ShownDiff { binary, ..decorate(path, diff, dark) }
+}
+
+fn binary_look(change: BinaryChange) -> BinaryLook {
+    let side = |v: Option<binary::Version>| {
+        v.map(|v| SideLook {
+            size: v.size,
+            picture: v.bytes.and_then(|bytes| {
+                let format = picture_format(&bytes)?;
+                Some(Arc::new(Image::from_bytes(format, bytes)))
+            }),
+        })
+    };
+    BinaryLook { old: side(change.old), new: side(change.new) }
+}
+
+/// The format of a picture, from its first bytes; `None` for one that is not drawn.
+fn picture_format(bytes: &[u8]) -> Option<ImageFormat> {
+    Some(match bytes {
+        [0x89, b'P', b'N', b'G', ..] => ImageFormat::Png,
+        [0xFF, 0xD8, ..] => ImageFormat::Jpeg,
+        [b'G', b'I', b'F', b'8', ..] => ImageFormat::Gif,
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => ImageFormat::Webp,
+        [b'B', b'M', ..] => ImageFormat::Bmp,
+        _ => return None,
+    })
+}
+
+/// A size in bytes as people read it: 812 B, 14.2 KB, 3.1 MB.
+pub fn format_size(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+    let mut size = bytes as f64 / 1024.;
+    let mut unit = 0;
+    while size >= 1024. && unit + 1 < UNITS.len() {
+        size /= 1024.;
+        unit += 1;
+    }
+    format!("{size:.1} {}", UNITS[unit])
 }
 
 /// Whether TypeScript is colored with its own syntax. Off, `.ts`, `.tsx`, `.mts` and `.cts`
@@ -202,6 +271,15 @@ fn changed_parts(a: &str, b: &str) -> Option<(Range<usize>, Range<usize>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sizes_and_picture_formats() {
+        assert_eq!(format_size(812), "812 B");
+        assert_eq!(format_size(14_540), "14.2 KB");
+        assert_eq!(format_size(3 << 20), "3.0 MB");
+        assert_eq!(picture_format(&[0x89, b'P', b'N', b'G', 1]), Some(ImageFormat::Png));
+        assert_eq!(picture_format(b"\x00\x00\x00 ftypmp42"), None);
+    }
 
     #[test]
     fn typescript_falls_back_to_javascript() {
