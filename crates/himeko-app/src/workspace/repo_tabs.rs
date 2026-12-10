@@ -76,7 +76,7 @@ impl Workspace {
                 row.push(div().flex_none().w(px(1.)).into_any_element());
             }
             let active = active_ix == Some(ix);
-            let exists = path.is_dir();
+            let exists = self.repo_list.exists(&path);
             let (open, menu_path) = (path.clone(), path.clone());
             let workspace = workspace.clone();
             let tab = div()
