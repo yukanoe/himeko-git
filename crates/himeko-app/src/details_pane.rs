@@ -38,13 +38,32 @@ pub fn summary_line(commit: Option<&Commit>, on_github: bool, cx: &App) -> Div {
         .border_color(theme.border)
         .text_sm();
     let Some(commit) = commit else { return line };
+    // Each part can be selected with the mouse (a double click takes a word) and copied as shown:
+    // a subject cut short copies with its "…". The ids carry the commit's, so a selection does
+    // not outlive the commit it was made in.
+    let text = |part: &str, value: String| {
+        crate::visible_text::VisibleText::new(SharedString::from(format!("summary-{part}-{}", commit.id)), value)
+    };
     line.child(style::author_avatar(&commit.author, &commit.author_email, on_github, 18., cx))
-        .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).child(commit.author.clone()))
+        .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).child(text("author", commit.author.clone())))
         .child(
-            div().flex_none().font_family(MONO).text_color(theme.muted_foreground).child(commit.short_id().to_owned()),
+            div()
+                .flex_none()
+                .font_family(MONO)
+                .text_color(theme.muted_foreground)
+                .child(text("id", commit.short_id().to_owned())),
         )
-        .child(div().flex_none().text_color(theme.muted_foreground).child(style::format_time(commit.time)))
-        .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(commit.subject.clone()))
+        .child(
+            div().flex_none().text_color(theme.muted_foreground).child(text("date", style::format_time(commit.time))),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(text("subject", commit.subject.clone())),
+        )
 }
 
 /// The line above the file tree ("3 files changed"); the same height while loading, when it

@@ -76,6 +76,7 @@ pub fn open_main_window(initial: Option<PathBuf>, cx: &mut App) {
     gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| {
             let mut workspace = Workspace::new(window, cx);
+            workspace.check_repo_folders(cx);
             workspace.answer_git_questions(window, cx);
             if let Some(path) = initial {
                 workspace.open(path, cx);
@@ -167,6 +168,8 @@ pub struct Workspace {
     _status_load: Option<Task<()>>,
     /// Coming back to the window: reads whether HEAD or the refs moved (see `refresh_on_focus`).
     _focus_check: Option<Task<()>>,
+    /// Looking for listed repositories whose folder is gone (see `check_repo_folders`).
+    _folder_check: Option<Task<()>>,
     /// When the last fetch (automatic or not) of the current repository started.
     last_fetch: Option<Instant>,
     _auto_fetch: Task<()>,
@@ -281,8 +284,11 @@ impl Workspace {
             cx.observe_window_appearance(window, |_, _, cx| crate::prefs::system_appearance_changed(cx));
         // Coming back to the window (after working in another git client) shows the current state.
         let activation = cx.observe_window_activation(window, |this, window, cx| {
-            if window.is_window_active() && this.ops_running == 0 {
-                this.refresh_on_focus(cx);
+            if window.is_window_active() {
+                this.check_repo_folders(cx);
+                if this.ops_running == 0 {
+                    this.refresh_on_focus(cx);
+                }
             }
         });
         let prefs_changes = cx.observe_global::<crate::prefs::Prefs>(|this, cx| {
@@ -352,6 +358,7 @@ impl Workspace {
             worktree_watcher: None,
             _status_load: None,
             _focus_check: None,
+            _folder_check: None,
             last_fetch: None,
             _auto_fetch: refresh::auto_fetch_loop(window, cx),
             _activation: activation,
@@ -391,6 +398,22 @@ impl Workspace {
             _details_load: None,
             _diff_load: None,
         }
+    }
+
+    /// Looks, off the UI thread, for listed repositories whose folder is gone, to show them dimmed:
+    /// at the start and whenever the window is focused again (one may have been deleted meanwhile).
+    fn check_repo_folders(&mut self, cx: &mut Context<Self>) {
+        let folders = self.repo_list.folders();
+        self._folder_check = Some(cx.spawn(async move |this, cx| {
+            let missing = cx.background_executor().spawn(async move { repo_list::folders_missing(folders) }).await;
+            this.update(cx, |this, cx| {
+                if this.repo_list.missing != missing {
+                    this.repo_list.missing = missing;
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
     }
 
     /// Folds the sidebar's remotes and branch folders not shown before: there can be many
@@ -1599,7 +1622,7 @@ impl Workspace {
         let current = self.current_path();
         let rows = self.repo_list.repos.iter().enumerate().map(|(ix, path)| {
             let is_current = current.is_some_and(|c| repo_list::same_path(c, path));
-            let exists = path.is_dir();
+            let exists = self.repo_list.exists(path);
             let pinned = self.repo_list.is_pinned(path);
             let drop_hint = theme.primary.opacity(0.25);
             let (open, remove, tip) = (path.clone(), path.clone(), path.display().to_string());
@@ -2120,7 +2143,7 @@ impl Workspace {
                     .repo_list
                     .repos
                     .iter()
-                    .filter(|p| p.is_dir() && !repo_list::same_path(p, &current))
+                    .filter(|p| self.repo_list.exists(p) && !repo_list::same_path(p, &current))
                     .map(|p| (p.clone(), repo_list::name(p)))
                     .collect();
                 let workspace = cx.entity().downgrade();

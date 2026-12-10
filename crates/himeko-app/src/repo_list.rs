@@ -9,12 +9,16 @@ pub struct RepoList {
     pub repos: Vec<PathBuf>,
     /// Repositories pinned as tabs above the main area, in the order pinned.
     pub pinned: Vec<PathBuf>,
+    /// Folders found missing by the last [`folders_missing`] (shown dimmed). Drawing never looks
+    /// at the disk itself: a folder inside WSL is a round trip to the distribution, and one that
+    /// is stopped starts on it, with the window frozen meanwhile.
+    pub missing: Vec<PathBuf>,
 }
 
 impl RepoList {
     pub fn load() -> Self {
         let read = |key| crate::settings::get(key).into_iter().map(PathBuf::from).collect();
-        Self { repos: read(KEY), pinned: read(PINNED) }
+        Self { repos: read(KEY), pinned: read(PINNED), missing: Vec::new() }
     }
 
     fn save(&self) {
@@ -36,12 +40,23 @@ impl RepoList {
         self.save();
     }
 
+    /// Whether `path` was there at the last check (or is not checked: see [`folders_missing`]).
+    pub fn exists(&self, path: &Path) -> bool {
+        !self.missing.iter().any(|p| same_path(p, path))
+    }
+
+    /// Every folder listed, as tabs or in the list, for [`folders_missing`].
+    pub fn folders(&self) -> Vec<PathBuf> {
+        self.repos.iter().chain(&self.pinned).cloned().collect()
+    }
+
     pub fn contains(&self, path: &Path) -> bool {
         self.repos.iter().any(|p| same_path(p, path))
     }
 
     /// Adds `path` at the end unless it is listed already.
     pub fn add(&mut self, path: &Path) {
+        self.missing.retain(|p| !same_path(p, path)); // just opened, so it is there
         if !self.contains(path) {
             self.repos.push(path.to_owned());
             self.save();
@@ -71,6 +86,13 @@ impl RepoList {
     }
 }
 
+/// Which of `folders` are gone. Off the UI thread: it reads the disk. A folder inside WSL is not
+/// checked (taken as there): checking it starts a stopped distribution, which only opening that
+/// repository should do.
+pub fn folders_missing(folders: Vec<PathBuf>) -> Vec<PathBuf> {
+    folders.into_iter().filter(|p| himeko_core::wsl::WslPath::parse(p).is_none() && !p.is_dir()).collect()
+}
+
 /// Moves `path` within `list` to index `to` (clamped); false when it is not there or stays put.
 fn move_to(list: &mut Vec<PathBuf>, path: &Path, to: usize) -> bool {
     let Some(from) = list.iter().position(|p| same_path(p, path)) else { return false };
@@ -91,6 +113,14 @@ pub use himeko_core::repo::folder_name as name;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_folders_leave_wsl_alone() {
+        let here = std::env::temp_dir();
+        let gone = here.join(format!("himeko-gone-{}", std::process::id()));
+        let wsl = PathBuf::from(r"\\wsl.localhost\NoSuchDistro\home\me\repo");
+        assert_eq!(folders_missing(vec![here, gone.clone(), wsl]), vec![gone]);
+    }
 
     #[test]
     fn moving_takes_the_place_of_the_target() {
