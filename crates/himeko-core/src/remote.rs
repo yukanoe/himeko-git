@@ -254,6 +254,13 @@ pub fn push_tag(repo: &Repository, remote: &str, name: &str, cancel: &Cancel) ->
     }
 }
 
+/// Deletes tag `name` on `remote` (`git push <remote> :refs/tags/<name>`); the local tag stays.
+pub fn delete_remote_tag(repo: &Repository, remote: &str, name: &str, cancel: &Cancel) -> Result<String> {
+    let refspec = format!(":refs/tags/{name}");
+    git::run_cancellable(Some(&repo.root), ["push", remote, refspec.as_str()], cancel)?;
+    Ok(format!("Deleted tag {name} on {remote}"))
+}
+
 fn head(repo: &Repository) -> String {
     git::run(Some(&repo.root), ["rev-parse", "HEAD"]).map(|s| s.trim().to_owned()).unwrap_or_default()
 }
@@ -389,7 +396,12 @@ mod tests {
         git::run(Some(&b.root), ["tag", "v1"]).unwrap();
         assert_eq!(push_tag(&b, "origin", "v1", &none).unwrap(), "Pushed tag v1 to origin");
         assert_eq!(push_tag(&b, "origin", "v1", &none).unwrap(), "Tag v1 is already on origin");
-        let _ = a;
+        let on_remote =
+            || git::run(Some(&dir.join("remote.git")), ["rev-parse", "--verify", "--quiet", "refs/tags/v1"]);
+        assert!(on_remote().is_ok());
+        assert_eq!(delete_remote_tag(&b, "origin", "v1", &none).unwrap(), "Deleted tag v1 on origin");
+        assert!(on_remote().is_err());
+        assert!(git::run(Some(&b.root), ["rev-parse", "--verify", "--quiet", "refs/tags/v1"]).is_ok());
         std::fs::remove_dir_all(dir).ok();
     }
 }

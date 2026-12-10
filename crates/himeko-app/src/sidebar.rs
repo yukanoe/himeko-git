@@ -948,11 +948,19 @@ fn build_menu(
             }
             menu = menu.separator().item(new_branch());
             if let Some(remote) = tag_remote {
-                let push = name.clone();
-                menu = menu.item(item(
-                    format!("Push to {remote}"),
-                    Box::new(move |this, window, cx| this.push_tag(push.clone(), window, cx)),
-                ));
+                let (push, delete_there) = (name.clone(), name.clone());
+                menu = menu
+                    .item(item(
+                        format!("Push to {remote}"),
+                        Box::new(move |this, window, cx| this.push_tag(push.clone(), window, cx)),
+                    ))
+                    .item(
+                        item(
+                            format!("Delete on {remote}…"),
+                            Box::new(move |this, window, cx| this.delete_remote_tag(delete_there.clone(), window, cx)),
+                        )
+                        .danger(),
+                    );
             }
             let delete = name.clone();
             menu.item(
