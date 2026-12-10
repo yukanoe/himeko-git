@@ -52,7 +52,9 @@ gpui_kit::assets::icon_assets!(
         BadgeCheck,
         CircleFadingArrowUp,
         RefreshCw,
-        Globe
+        Globe,
+        Pilcrow,
+        ArrowLeftRight
     ]
 );
 

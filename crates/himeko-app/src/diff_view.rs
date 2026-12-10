@@ -109,6 +109,7 @@ fn picture_format(bytes: &[u8]) -> Option<ImageFormat> {
         [b'G', b'I', b'F', b'8', ..] => ImageFormat::Gif,
         [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => ImageFormat::Webp,
         [b'B', b'M', ..] => ImageFormat::Bmp,
+        [0, 0, 1, 0, ..] => ImageFormat::Ico,
         _ => return None,
     })
 }
@@ -278,6 +279,7 @@ mod tests {
         assert_eq!(format_size(14_540), "14.2 KB");
         assert_eq!(format_size(3 << 20), "3.0 MB");
         assert_eq!(picture_format(&[0x89, b'P', b'N', b'G', 1]), Some(ImageFormat::Png));
+        assert_eq!(picture_format(&[0, 0, 1, 0, 1, 0]), Some(ImageFormat::Ico));
         assert_eq!(picture_format(b"\x00\x00\x00 ftypmp42"), None);
     }
 

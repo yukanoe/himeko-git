@@ -117,6 +117,7 @@ Ctrl on Windows and Linux, Cmd on macOS.
 | Ctrl+Alt+F (Cmd+Option+F), Esc | Find text in the diff shown (Enter: next match, Shift+Enter: previous), close it |
 | Up, Down | Select the previous or next commit |
 | Ctrl+Shift+E, Esc | Give the selected commit's files and diffs the whole window, go back |
+| Esc | Close a branch comparison, back to the history |
 | Ctrl+1, Ctrl+2 | Show the history, the local changes |
 | Ctrl+Enter | Commit (in the message box) |
 | Ctrl+B | New branch at the selected commit |

@@ -95,8 +95,13 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &ToggleWide, _, cx| this.toggle_wide(cx)))
             .on_action(cx.listener(|this, _: &FindInDiff, window, cx| this.open_diff_find(window, cx)))
             .on_action(cx.listener(|this, _: &Narrow, window, cx| {
+                // The innermost first: the find box, then a comparison, then a widened commit.
                 if !this.close_diff_find(window, cx) {
-                    this.narrow(cx);
+                    if this.compare.is_some() {
+                        this.close_compare(cx);
+                    } else {
+                        this.narrow(cx);
+                    }
                 }
             }))
             .on_action(cx.listener(|this, _: &CopySelection, window, cx| this.copy_selection(window, cx)))
