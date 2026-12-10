@@ -20,6 +20,7 @@ mod settings_window;
 mod sidebar;
 mod style;
 mod updater;
+mod visible_text;
 mod workspace;
 
 fn main() {
