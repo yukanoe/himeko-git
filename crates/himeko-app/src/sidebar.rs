@@ -946,6 +946,14 @@ fn build_menu(
             if let Some(m) = merge_into(name) {
                 menu = menu.item(m);
             }
+            if !current.is_empty() {
+                // A tag is usually behind the branch: what the branch has gained since it.
+                let (since, to) = (name.clone(), current.to_owned());
+                menu = menu.separator().item(item(
+                    format!("Compare '{current}' since {name}"),
+                    Box::new(move |this, _, cx| this.compare_branches(since.clone(), to.clone(), cx)),
+                ));
+            }
             menu = menu.separator().item(new_branch());
             if let Some(remote) = tag_remote {
                 let (push, delete_there) = (name.clone(), name.clone());
