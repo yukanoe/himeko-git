@@ -40,7 +40,7 @@ pub struct BinaryChange {
 /// Whether `path` names a picture the app can show, by its extension.
 pub fn is_picture(path: &str) -> bool {
     let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
-    matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp")
+    matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico")
 }
 
 /// The sides of `file` as `details` lists it: before (the first parent) and after (the commit,
@@ -109,6 +109,7 @@ mod tests {
     fn pictures_by_extension() {
         assert!(is_picture("icon/App.PNG"));
         assert!(is_picture("a.b/photo.jpeg"));
+        assert!(is_picture("windows/AppIcon.ico"));
         assert!(!is_picture("clip.mp4"));
         assert!(!is_picture("png"));
     }

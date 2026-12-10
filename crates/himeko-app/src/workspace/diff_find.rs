@@ -261,12 +261,12 @@ impl Workspace {
                     Button::new("diff-whitespace")
                         .ghost()
                         .xsmall()
-                        .label("Ignore whitespace")
+                        .icon(IconName::Pilcrow)
                         .selected(self.ignore_whitespace)
                         .tooltip(if self.ignore_whitespace {
-                            "Whitespace changes are hidden: click to show them again"
+                            "Ignore whitespace: on (click to show whitespace changes again)"
                         } else {
-                            "Hide changes that are only whitespace (indentation, trailing spaces)"
+                            "Ignore whitespace (hide changes that are only indentation or trailing spaces)"
                         })
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_ignore_whitespace(cx))),
                 )

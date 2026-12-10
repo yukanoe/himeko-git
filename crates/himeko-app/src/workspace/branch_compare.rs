@@ -132,6 +132,7 @@ impl Workspace {
     pub(super) fn compare_line(&self, c: &Comparing, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = cx.theme();
         let (muted, border) = (theme.muted_foreground, theme.border);
+        let shortcut = if cfg!(target_os = "macos") { "Cmd+Shift+E" } else { "Ctrl+Shift+E" };
         let mono = |text: &str| {
             div()
                 .flex_none()
@@ -166,7 +167,7 @@ impl Workspace {
                 Button::new("compare-swap")
                     .ghost()
                     .small()
-                    .label("Swap")
+                    .icon(IconName::ArrowLeftRight)
                     .tooltip("Show what the other branch changes instead")
                     .on_click(cx.listener(|this, _, _, cx| this.swap_compare(cx))),
             )
@@ -174,11 +175,11 @@ impl Workspace {
                 Button::new("compare-focus")
                     .ghost()
                     .small()
-                    .label(if c.focused { "Show history" } else { "Hide history" })
+                    .icon(if c.focused { IconName::Minimize } else { IconName::Maximize })
                     .tooltip(if c.focused {
-                        "Show the history, the branches and the repositories again"
+                        format!("Show the history, the branches and the repositories again ({shortcut})")
                     } else {
-                        "Fold the history, the branches and the repositories away"
+                        format!("Fold the history, the branches and the repositories away ({shortcut})")
                     })
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_compare_focus(cx))),
             )
@@ -186,8 +187,8 @@ impl Workspace {
                 Button::new("compare-close")
                     .ghost()
                     .small()
-                    .label("Close")
-                    .tooltip("Back to the history")
+                    .icon(IconName::Close)
+                    .tooltip("Close the comparison, back to the history (Esc)")
                     .on_click(cx.listener(|this, _, _, cx| this.close_compare(cx))),
             )
     }
