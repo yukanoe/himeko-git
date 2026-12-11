@@ -89,9 +89,8 @@ impl Workspace {
                 .background_executor()
                 .spawn(async move {
                     worktree::diff(&repo, &file, staged).map(|d| {
-                        crate::diff_view::decorate_file(&file.path, d, dark, |bytes| {
-                            binary::load(&repo, binary::worktree_sides(&file, staged), bytes)
-                        })
+                        let sides = binary::worktree_sides(&file, staged);
+                        crate::diff_view::decorate_file(&file.path, d, dark, &repo, sides)
                     })
                 })
                 .await;

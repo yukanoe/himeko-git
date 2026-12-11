@@ -2718,9 +2718,7 @@ fn read_diff(
     dark: bool,
 ) -> anyhow::Result<ShownDiff> {
     let diff = diff::of(repo, details, file, ignore_whitespace)?;
-    Ok(shown::decorate_file(&file.path, diff, dark, |bytes| {
-        binary::load(repo, binary::commit_sides(details, file), bytes)
-    }))
+    Ok(shown::decorate_file(&file.path, diff, dark, repo, binary::commit_sides(details, file)))
 }
 
 /// A diff's lines, or a note for a binary or empty one. It scrolls both ways, and marks where
