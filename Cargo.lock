@@ -3214,6 +3214,7 @@ dependencies = [
  "serde_json",
  "syntect",
  "two-face",
+ "unicode-width",
  "ureq",
  "velopack",
  "windows-registry 0.6.1",
