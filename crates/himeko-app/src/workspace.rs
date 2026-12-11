@@ -2429,9 +2429,13 @@ impl Workspace {
                         let stash = this.stash.as_ref().filter(|s| s.base == history.commits[ix].id).map(Stash::name);
                         commit_list::row(&history, ix, this.selected == Some(ix), stash, columns, toggle, cx)
                             .id(ix)
-                            .on_click(cx.listener(move |this, _, _, cx| {
+                            .on_click(cx.listener(move |this, e: &gpui_kit::ClickEvent, _, cx| {
                                 this.copy_target = CopyTarget::Selection;
                                 this.select_commit(ix, cx);
+                                // A double click opens it on the whole window, as Enter does.
+                                if e.click_count() == 2 {
+                                    this.set_wide(true, cx);
+                                }
                             }))
                             .context_menu(move |m, _, _| menu.build(m))
                     })
@@ -2601,9 +2605,11 @@ impl Workspace {
             .small()
             .icon(if self.wide { IconName::Minimize } else { IconName::Maximize })
             .tooltip(if self.wide {
-                format!("Show the history, the branches and the repositories again ({shortcut} or Esc)")
+                format!("Show the history, the branches and the repositories again (Esc, Left or {shortcut})")
             } else {
-                format!("Give this commit's files and diffs the whole window ({shortcut})")
+                format!(
+                    "Give this commit's files and diffs the whole window (Enter, Right, double-click or {shortcut})"
+                )
             })
             .on_click(cx.listener(|this, _, _, cx| this.toggle_wide(cx)))
     }
@@ -2619,9 +2625,17 @@ impl Workspace {
 
     /// Widens the selected commit, or a comparison, or takes it back.
     pub(super) fn toggle_wide(&mut self, cx: &mut Context<Self>) {
-        if self.compare.is_some() {
-            self.toggle_compare_focus(cx);
-        } else if self.wide {
+        let wide = if self.compare.is_some() { self.focused() } else { self.wide };
+        self.set_wide(!wide, cx);
+    }
+
+    /// Widens the selected commit or a comparison (`on`), or takes it back; a comparison stays
+    /// open either way.
+    pub(super) fn set_wide(&mut self, on: bool, cx: &mut Context<Self>) {
+        if let Some(c) = &mut self.compare {
+            c.focused = on;
+            cx.notify();
+        } else if !on {
             self.narrow(cx);
         } else if self.view == View::History && self.selected.is_some() {
             self.wide = true;

@@ -177,9 +177,9 @@ impl Workspace {
                     .small()
                     .icon(if c.focused { IconName::Minimize } else { IconName::Maximize })
                     .tooltip(if c.focused {
-                        format!("Show the history, the branches and the repositories again ({shortcut})")
+                        format!("Show the history, the branches and the repositories again (Left or {shortcut})")
                     } else {
-                        format!("Fold the history, the branches and the repositories away ({shortcut})")
+                        format!("Fold the history, the branches and the repositories away (Right or {shortcut})")
                     })
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_compare_focus(cx))),
             )
