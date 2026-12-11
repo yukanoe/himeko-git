@@ -27,16 +27,13 @@ pub struct Key {
     pub user_id: String,
 }
 
-/// Where gpg is usually installed when the PATH an app gets does not have it.
-const USUAL_PLACES: &[&str] = &[
-    "/opt/homebrew/bin",
-    "/usr/local/bin",
-    "/usr/local/MacGPG2/bin",
-    "/usr/bin",
-    r"C:\Program Files (x86)\GnuPG\bin",
-    r"C:\Program Files\GnuPG\bin",
-    r"C:\Program Files\Git\usr\bin",
-];
+/// Where gpg is usually installed when the PATH an app gets does not have it. Only this system's
+/// folders: `join_paths` refuses a list with the other system's separator in it (`C:` on Unix).
+#[cfg(not(windows))]
+const USUAL_PLACES: &[&str] = &["/opt/homebrew/bin", "/usr/local/bin", "/usr/local/MacGPG2/bin", "/usr/bin"];
+#[cfg(windows)]
+const USUAL_PLACES: &[&str] =
+    &[r"C:\Program Files (x86)\GnuPG\bin", r"C:\Program Files\GnuPG\bin", r"C:\Program Files\Git\usr\bin"];
 
 /// The gpg git signs with: `gpg.program` when set, else `gpg` on PATH or in the usual places.
 /// `None` when there is none that runs.
@@ -220,6 +217,11 @@ fn unescape(field: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_usual_places_make_a_search_path() {
+        assert!(std::env::join_paths(USUAL_PLACES.iter().map(Path::new)).is_ok());
+    }
 
     #[test]
     fn parses_secret_keys() {
