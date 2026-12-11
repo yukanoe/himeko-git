@@ -138,7 +138,7 @@ mod tests {
         assert_eq!(d.parents, std::slice::from_ref(&head));
         let files: Vec<_> = d.files.iter().map(|f| (f.kind, f.path.as_str())).collect();
         assert_eq!(files, [(ChangeKind::Modified, "a.txt"), (ChangeKind::Untracked, "new.txt")]);
-        let shown = |file: &FileChange| match crate::diff::of(&repo, &d, file, false).unwrap() {
+        let shown = |file: &FileChange| match crate::diff::of(&repo, &d, file, Default::default()).unwrap() {
             crate::diff::FileDiff::Text(lines) => format!("{lines:?}"),
             other => format!("{other:?}"),
         };

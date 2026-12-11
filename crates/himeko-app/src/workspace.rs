@@ -233,6 +233,10 @@ pub struct Workspace {
     line_anchor: Option<(String, details_pane::LineSide, u32)>,
     /// A commit's diffs leave out changes that are whitespace only (`git diff -w`).
     ignore_whitespace: bool,
+    /// A commit's diffs show the whole file, not three lines around each change; and the same
+    /// for two branches compared, where it starts on (a review reads the code around changes).
+    whole_file_commits: bool,
+    whole_file_compare: bool,
     /// The find box above the diffs.
     diff_find: diff_find::DiffFind,
 }
@@ -349,6 +353,8 @@ impl Workspace {
         let diff_find = diff_find::DiffFind::new(window, cx);
         Self {
             ignore_whitespace: false,
+            whole_file_commits: false,
+            whole_file_compare: true,
             diff_find,
             view: View::History,
             change_sel: None,
@@ -2022,7 +2028,7 @@ impl Workspace {
         let folded = self.folded_dirs.clone();
         let wanted = self.pending_file.take();
         let dark = crate::style::is_dark(cx);
-        let ignore_whitespace = self.ignore_whitespace;
+        let options = self.diff_options();
         self._diff_load = None;
         cx.notify();
         self._details_load = Some(cx.spawn(async move |this, cx| {
@@ -2040,7 +2046,7 @@ impl Workspace {
                     });
                     let diff = first.map(|ix| {
                         let file = &d.files[ix];
-                        read_diff(&repo, &d, file, ignore_whitespace, dark)
+                        read_diff(&repo, &d, file, options, dark)
                     });
                     anyhow::Ok((d, rows, first, diff))
                 })
@@ -2095,14 +2101,12 @@ impl Workspace {
         // The file is marked at once; the previous diff stays until the new one is read.
         self.selected_file = Some(ix);
         let dark = crate::style::is_dark(cx);
-        let ignore_whitespace = self.ignore_whitespace;
+        let options = self.diff_options();
         let same_file = matches!(&self.diff, Pending::Loaded(d) if d.path == file.path);
         cx.notify();
         self._diff_load = Some(cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { read_diff(&repo, &details, &file, ignore_whitespace, dark) })
-                .await;
+            let result =
+                cx.background_executor().spawn(async move { read_diff(&repo, &details, &file, options, dark) }).await;
             this.update(cx, |this, cx| {
                 // The same file read again (whitespace shown or not): it keeps its place.
                 if !same_file {
@@ -2753,10 +2757,10 @@ fn read_diff(
     repo: &Repository,
     details: &CommitDetails,
     file: &details::FileChange,
-    ignore_whitespace: bool,
+    options: diff::Options,
     dark: bool,
 ) -> anyhow::Result<ShownDiff> {
-    let diff = diff::of(repo, details, file, ignore_whitespace)?;
+    let diff = diff::of(repo, details, file, options)?;
     Ok(shown::decorate_file(&file.path, diff, dark, repo, binary::commit_sides(details, file)))
 }
 
