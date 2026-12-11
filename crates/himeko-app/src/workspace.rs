@@ -2798,14 +2798,15 @@ fn diff_list(
         FileDiff::Text(l) => l,
     };
     let count = lines.len();
-    // The list is as wide as its widest row; measure the longest line for that.
+    // The list is as wide as its widest row; find the line that takes the most columns (not
+    // bytes: a Japanese character is three bytes but two columns).
     let widest = lines
         .iter()
         .enumerate()
         .max_by_key(|(_, l)| match l {
-            DiffLine::Hunk(t) => t.len(),
+            DiffLine::Hunk(t) => shown::shown_columns(t),
             DiffLine::Context { text, .. } | DiffLine::Added { text, .. } | DiffLine::Removed { text, .. } => {
-                text.len() + text.matches('\t').count() * 3
+                shown::shown_columns(text)
             }
             DiffLine::NoNewline => 0,
         })

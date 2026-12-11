@@ -64,6 +64,13 @@ pub fn shown_text(text: &str) -> String {
     text.replace('\t', "    ")
 }
 
+/// How many columns of the monospace font a diff line takes as drawn: a tab four, a wide
+/// character (Chinese, Japanese, Korean, most emoji) two.
+pub fn shown_columns(text: &str) -> usize {
+    use unicode_width::UnicodeWidthChar as _;
+    text.chars().map(|c| if c == '\t' { 4 } else { c.width().unwrap_or(0) }).sum()
+}
+
 /// Colors and changed parts for `diff` of the file at `path`, in the dark or light palette, from
 /// the diff's own lines.
 #[cfg(test)]
@@ -515,5 +522,14 @@ mod tests {
         let versions = || [Some(rust.to_owned()), Some(rust.to_owned())];
         let d = decorate_with("a.rs", FileDiff::Text(lines), true, versions);
         assert!(distinct_colors(&d.lines[2].colors) > 1);
+    }
+
+    #[test]
+    fn columns_as_drawn() {
+        assert_eq!(shown_columns("abc"), 3);
+        assert_eq!(shown_columns("\tx"), 5);
+        // Three bytes each, two columns each: wider than a longer line of ASCII bytes would say.
+        assert_eq!(shown_columns("予約の取り消し"), 14);
+        assert!(shown_columns("// 予約の取り消し") > shown_columns("x".repeat(15).as_str()));
     }
 }
