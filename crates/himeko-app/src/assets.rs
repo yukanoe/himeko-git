@@ -54,7 +54,9 @@ gpui_kit::assets::icon_assets!(
         RefreshCw,
         Globe,
         Pilcrow,
-        ArrowLeftRight
+        ArrowLeftRight,
+        UnfoldVertical,
+        FileDiff
     ]
 );
 

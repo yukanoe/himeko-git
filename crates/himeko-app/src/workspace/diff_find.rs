@@ -157,6 +157,24 @@ impl Workspace {
         cx.notify();
     }
 
+    /// How a commit's (or two branches') diffs are read: the whole file is chosen apart for each.
+    pub(crate) fn diff_options(&self) -> himeko_core::diff::Options {
+        let whole_file = if self.compare.is_some() { self.whole_file_compare } else { self.whole_file_commits };
+        himeko_core::diff::Options { ignore_whitespace: self.ignore_whitespace, whole_file }
+    }
+
+    /// Shows a commit's (or two branches') diffs as the whole file or only around the changes,
+    /// and reads the shown one again.
+    pub(crate) fn toggle_whole_file(&mut self, cx: &mut Context<Self>) {
+        let whole_file =
+            if self.compare.is_some() { &mut self.whole_file_compare } else { &mut self.whole_file_commits };
+        *whole_file = !*whole_file;
+        if let Some(ix) = self.selected_file {
+            self.select_file(ix, cx);
+        }
+        cx.notify();
+    }
+
     /// Shows a commit's diffs with or without the changes that are whitespace only, and reads the
     /// shown one again.
     pub(crate) fn toggle_ignore_whitespace(&mut self, cx: &mut Context<Self>) {
@@ -257,7 +275,21 @@ impl Workspace {
                 )
             })
             .when(whitespace, |d| {
+                let whole_file = self.diff_options().whole_file;
                 d.child(
+                    Button::new("diff-whole-file")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::UnfoldVertical)
+                        .selected(whole_file)
+                        .tooltip(if whole_file {
+                            "Whole file: on (click to show only the lines around each change)"
+                        } else {
+                            "Whole file (show every line of the file, not only around the changes)"
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_whole_file(cx))),
+                )
+                .child(
                     Button::new("diff-whitespace")
                         .ghost()
                         .xsmall()

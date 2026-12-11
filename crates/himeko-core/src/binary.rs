@@ -81,6 +81,30 @@ pub fn load(repo: &Repository, (old, new): (Side, Side), with_bytes: bool) -> Bi
     BinaryChange { old: read(repo, &old, with_bytes), new: read(repo, &new, with_bytes) }
 }
 
+/// The text of one version, when the change has it, it is UTF-8 and at most `max` bytes long.
+pub fn read_text(repo: &Repository, side: &Side, max: u64) -> Option<String> {
+    let bytes = match side {
+        Side::Missing => return None,
+        Side::Object(object) => {
+            let root = Some(repo.root.as_path());
+            let size: u64 = git::run(root, ["cat-file", "-s", object.as_str()]).ok()?.trim().parse().ok()?;
+            if size > max {
+                return None;
+            }
+            git::run_bytes(root, ["cat-file", "blob", object.as_str()]).ok()?
+        }
+        Side::WorkTree(path) => {
+            let full: PathBuf = repo.root.join(path);
+            let size = std::fs::metadata(&full).ok().filter(|m| m.is_file())?.len();
+            if size > max {
+                return None;
+            }
+            std::fs::read(&full).ok()?
+        }
+    };
+    String::from_utf8(bytes).ok()
+}
+
 fn read(repo: &Repository, side: &Side, with_bytes: bool) -> Option<Version> {
     match side {
         Side::Missing => None,
@@ -149,6 +173,15 @@ mod tests {
         g(&["add", "a.png"]);
         let staged = load(&repo, worktree_sides(&file, true), false);
         assert_eq!((staged.old.map(|v| v.size), staged.new.map(|v| v.size)), (Some(8), Some(10)));
+
+        // Text: UTF-8 within the size given, else none.
+        std::fs::write(dir.join("b.txt"), "one\ntwo\n").unwrap();
+        g(&["add", "b.txt"]);
+        assert_eq!(read_text(&repo, &Side::Object(":b.txt".into()), 100).as_deref(), Some("one\ntwo\n"));
+        assert_eq!(read_text(&repo, &Side::WorkTree("b.txt".into()), 100).as_deref(), Some("one\ntwo\n"));
+        assert_eq!(read_text(&repo, &Side::WorkTree("b.txt".into()), 3), None);
+        assert_eq!(read_text(&repo, &Side::Object("HEAD:a.png".into()), 100), None);
+        assert_eq!(read_text(&repo, &Side::Missing, 100), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

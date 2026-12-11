@@ -35,21 +35,29 @@ pub enum FileDiff {
     Empty,
 }
 
+/// How a diff is read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    /// Lines that differ only in whitespace are not changes (`git diff -w`).
+    pub ignore_whitespace: bool,
+    /// The whole file around the changes, in one hunk, instead of three lines of context.
+    pub whole_file: bool,
+}
+
+/// Context lines asked of git for a whole file: more than any file shown has.
+const WHOLE_FILE_CONTEXT: &str = "--unified=1000000";
+
 /// The diff of `file` in commit `id` against `base` (its first parent; `None` for a root commit).
-/// With `ignore_whitespace`, lines that differ only in whitespace are not changes (`git diff -w`).
-pub fn load(
-    repo: &Repository,
-    base: Option<&str>,
-    id: &str,
-    file: &FileChange,
-    ignore_whitespace: bool,
-) -> Result<FileDiff> {
+pub fn load(repo: &Repository, base: Option<&str>, id: &str, file: &FileChange, options: Options) -> Result<FileDiff> {
     let mut args: Vec<&str> = match base {
         Some(base) => vec!["diff", "--no-color", "--no-ext-diff", "-M", base, id],
         None => vec!["show", "--format=", "--no-color", "--no-ext-diff", "-M", id],
     };
-    if ignore_whitespace {
+    if options.ignore_whitespace {
         args.push("--ignore-all-space");
+    }
+    if options.whole_file {
+        args.push(WHOLE_FILE_CONTEXT);
     }
     args.push("--");
     if let Some(old) = &file.old_path {
@@ -60,11 +68,11 @@ pub fn load(
 }
 
 /// The diff of `file` as `details` lists it: against the commit's first parent, or, for a
-/// stash's untracked file, the whole file as added. `ignore_whitespace` as for [`load`].
-pub fn of(repo: &Repository, details: &CommitDetails, file: &FileChange, ignore_whitespace: bool) -> Result<FileDiff> {
+/// stash's untracked file, the whole file as added.
+pub fn of(repo: &Repository, details: &CommitDetails, file: &FileChange, options: Options) -> Result<FileDiff> {
     match (&details.untracked_commit, file.kind) {
-        (Some(untracked), ChangeKind::Untracked) => load(repo, None, untracked, file, ignore_whitespace),
-        _ => load(repo, details.base(), &details.id, file, ignore_whitespace),
+        (Some(untracked), ChangeKind::Untracked) => load(repo, None, untracked, file, options),
+        _ => load(repo, details.base(), &details.id, file, options),
     }
 }
 
@@ -157,5 +165,37 @@ index 1111111..2222222 100644
         );
         assert_eq!(parse("diff --git a/a b/b\nsimilarity index 100%\nrename from a\nrename to b\n"), FileDiff::Empty);
         assert_eq!(parse_hunk_start(" -3 +3 @@"), Some((3, 3)));
+    }
+
+    #[test]
+    fn the_whole_file_or_three_lines_around_changes() {
+        let dir = std::env::temp_dir().join(format!("himeko-diff-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let g = |args: &[&str]| git::run(Some(&dir), args).unwrap();
+        g(&["init", "-q", "-b", "main"]);
+        for (k, v) in [("user.name", "T"), ("user.email", "t@example.invalid"), ("commit.gpgsign", "false")] {
+            g(&["config", k, v]);
+        }
+        let text: Vec<String> = (1..=20).map(|n| format!("line {n}")).collect();
+        std::fs::write(dir.join("a.txt"), text.join("\n") + "\n").unwrap();
+        g(&["add", "a.txt"]);
+        g(&["commit", "-q", "-m", "add"]);
+        let mut changed = text.clone();
+        changed[9] = "line ten".into();
+        std::fs::write(dir.join("a.txt"), changed.join("\n") + "\n").unwrap();
+        g(&["commit", "-q", "-am", "change"]);
+        let repo = Repository::open(&dir).unwrap();
+        let file = FileChange { kind: ChangeKind::Modified, path: "a.txt".into(), old_path: None };
+        let shown =
+            |whole_file| match load(&repo, Some("HEAD~1"), "HEAD", &file, Options { whole_file, ..Default::default() })
+            {
+                Ok(FileDiff::Text(lines)) => lines.iter().filter(|l| !matches!(l, DiffLine::Hunk(_))).count(),
+                other => panic!("{other:?}"),
+            };
+        // Three lines each side of the change, or all 20 (the changed one as removed and added).
+        assert_eq!(shown(false), 3 + 2 + 3);
+        assert_eq!(shown(true), 19 + 2);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

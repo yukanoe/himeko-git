@@ -36,6 +36,10 @@ gpui_kit::actions!(
         ToggleWide,
         /// Closes the diff's find box, else goes back from a widened commit to the history (Esc).
         Narrow,
+        /// Gives the selected commit (or a comparison) the whole window (Enter, Right).
+        Widen,
+        /// Takes the whole window back, keeping a comparison open (Left).
+        Unwiden,
     ]
 );
 
@@ -70,6 +74,10 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new(primary!("c"), CopySelection, ctx),
         KeyBinding::new(primary!("shift-e"), ToggleWide, ctx),
         KeyBinding::new("escape", Narrow, ctx),
+        // With Up and Down, the arrows walk through commits: Right goes in, Left comes back out.
+        KeyBinding::new("enter", Widen, ctx),
+        KeyBinding::new("right", Widen, ctx),
+        KeyBinding::new("left", Unwiden, ctx),
     ]);
 }
 
@@ -93,6 +101,8 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &Push, window, cx| this.push(window, cx)))
             .on_action(|_: &OpenSettings, _, cx| crate::settings_window::open(cx))
             .on_action(cx.listener(|this, _: &ToggleWide, _, cx| this.toggle_wide(cx)))
+            .on_action(cx.listener(|this, _: &Widen, _, cx| this.set_wide(true, cx)))
+            .on_action(cx.listener(|this, _: &Unwiden, _, cx| this.set_wide(false, cx)))
             .on_action(cx.listener(|this, _: &FindInDiff, window, cx| this.open_diff_find(window, cx)))
             .on_action(cx.listener(|this, _: &Narrow, window, cx| {
                 // The innermost first: the find box, then a comparison, then a widened commit.

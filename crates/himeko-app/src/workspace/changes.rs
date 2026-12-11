@@ -70,7 +70,7 @@ impl Workspace {
     }
 
     /// Shows `sel`'s diff; `keep_shown` keeps the current diff on screen while reloading it.
-    fn select_change(&mut self, sel: ChangeSel, keep_shown: bool, cx: &mut Context<Self>) {
+    pub(super) fn select_change(&mut self, sel: ChangeSel, keep_shown: bool, cx: &mut Context<Self>) {
         let Some(history) = self.history() else { return };
         let list = if sel.staged { &history.changes.staged } else { &history.changes.unstaged };
         let Some(file) = list.iter().find(|f| f.path == sel.path).cloned() else { return };
@@ -89,9 +89,8 @@ impl Workspace {
                 .background_executor()
                 .spawn(async move {
                     worktree::diff(&repo, &file, staged).map(|d| {
-                        crate::diff_view::decorate_file(&file.path, d, dark, |bytes| {
-                            binary::load(&repo, binary::worktree_sides(&file, staged), bytes)
-                        })
+                        let sides = binary::worktree_sides(&file, staged);
+                        crate::diff_view::decorate_file(&file.path, d, dark, &repo, sides)
                     })
                 })
                 .await;

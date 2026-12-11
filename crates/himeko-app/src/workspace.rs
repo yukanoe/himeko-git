@@ -202,6 +202,8 @@ pub struct Workspace {
     /// Repositories shown before, most recent first, kept as they were left: coming back to one
     /// shows it at once (then reloads it quietly).
     kept: Vec<(PathBuf, RepoView)>,
+    /// The choices the shown diffs were colored with; when they change, the diffs are read again.
+    diff_colors: DiffColors,
     /// Folded sidebar sections (see `sidebar` for the keys).
     collapsed: HashSet<String>,
     /// Remotes and branch folders the sidebar has shown already (by collapsed-set key). One seen
@@ -231,6 +233,10 @@ pub struct Workspace {
     line_anchor: Option<(String, details_pane::LineSide, u32)>,
     /// A commit's diffs leave out changes that are whitespace only (`git diff -w`).
     ignore_whitespace: bool,
+    /// A commit's diffs show the whole file, not three lines around each change; and the same
+    /// for two branches compared, where it starts on (a review reads the code around changes).
+    whole_file_commits: bool,
+    whole_file_compare: bool,
     /// The find box above the diffs.
     diff_find: diff_find::DiffFind,
 }
@@ -253,6 +259,15 @@ const LOAD_QUIET: Duration = Duration::from_millis(300);
 /// Repositories kept as they were left (see `Workspace::kept`).
 const KEPT_REPOS: usize = 5;
 
+/// What a diff's colors depend on besides the file: syntax colors on, full TypeScript, colors
+/// from the whole file, and dark.
+type DiffColors = (bool, bool, bool, bool);
+
+fn diff_colors(cx: &App) -> DiffColors {
+    let p = crate::prefs::get(cx);
+    (p.syntax_colors, p.full_typescript, p.whole_file_colors, crate::style::is_dark(cx))
+}
+
 /// A repository's view put aside while another is shown.
 struct RepoView {
     history: Rc<History>,
@@ -273,6 +288,8 @@ struct RepoView {
     seen_folds: HashSet<String>,
     expanded: HashSet<String>,
     last_fetch: Option<Instant>,
+    /// As [`Workspace::diff_colors`] when it was put aside.
+    diff_colors: DiffColors,
 }
 /// The next batch is read once the list shows a row this close to the end of what was read.
 const PREFETCH: usize = 300;
@@ -280,8 +297,10 @@ const PREFETCH: usize = 300;
 impl Workspace {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         // Follow the OS switching between light and dark while set to System.
-        let appearance_changes =
-            cx.observe_window_appearance(window, |_, _, cx| crate::prefs::system_appearance_changed(cx));
+        let appearance_changes = cx.observe_window_appearance(window, |this, _, cx| {
+            crate::prefs::system_appearance_changed(cx);
+            this.recolor_diffs(cx);
+        });
         // Coming back to the window (after working in another git client) shows the current state.
         let activation = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
@@ -296,6 +315,7 @@ impl Workspace {
             if this.history().is_some_and(|h| h.max_lanes != lanes) {
                 this.reload(cx);
             }
+            this.recolor_diffs(cx);
         });
         let ref_filter =
             cx.new(|cx| InputState::new(window, cx).placeholder("Filter branches and tags").clean_on_escape());
@@ -333,6 +353,8 @@ impl Workspace {
         let diff_find = diff_find::DiffFind::new(window, cx);
         Self {
             ignore_whitespace: false,
+            whole_file_commits: false,
+            whole_file_compare: true,
             diff_find,
             view: View::History,
             change_sel: None,
@@ -384,6 +406,7 @@ impl Workspace {
             remember_repo: false,
             opening: None,
             kept: Vec::new(),
+            diff_colors: diff_colors(cx),
             net: None,
             cloning: None,
             diff: Pending::None,
@@ -529,6 +552,7 @@ impl Workspace {
             seen_folds: std::mem::take(&mut self.seen_folds),
             expanded: std::mem::take(&mut self.expanded),
             last_fetch: self.last_fetch.take(),
+            diff_colors: self.diff_colors,
             history,
         };
         let root = view.history.repo.root.clone();
@@ -572,10 +596,31 @@ impl Workspace {
         if let Some(ix) = v.selected.filter(|_| !matches!(self.details, Pending::Loaded(_))) {
             self.clear_selection();
             self.select_commit(ix, cx);
+        } else if v.diff_colors != self.diff_colors
+            && let Some(ix) = self.selected_file
+        {
+            // Its diff was colored with other choices (or the other theme): color it again.
+            self.select_file(ix, cx);
         }
         self.ensure_watcher(cx);
         if self.view == View::Changes {
             self.reselect_change(cx);
+        }
+    }
+
+    /// Reads the shown diffs again when the choices they were colored with changed: a setting
+    /// for syntax colors, or light and dark.
+    fn recolor_diffs(&mut self, cx: &mut Context<Self>) {
+        let now = diff_colors(cx);
+        if now == self.diff_colors {
+            return;
+        }
+        self.diff_colors = now;
+        if let (Some(ix), Pending::Loaded(_)) = (self.selected_file, &self.details) {
+            self.select_file(ix, cx);
+        }
+        if let Some(sel) = self.change_sel.clone() {
+            self.select_change(sel, true, cx);
         }
     }
 
@@ -1983,7 +2028,7 @@ impl Workspace {
         let folded = self.folded_dirs.clone();
         let wanted = self.pending_file.take();
         let dark = crate::style::is_dark(cx);
-        let ignore_whitespace = self.ignore_whitespace;
+        let options = self.diff_options();
         self._diff_load = None;
         cx.notify();
         self._details_load = Some(cx.spawn(async move |this, cx| {
@@ -2001,7 +2046,7 @@ impl Workspace {
                     });
                     let diff = first.map(|ix| {
                         let file = &d.files[ix];
-                        read_diff(&repo, &d, file, ignore_whitespace, dark)
+                        read_diff(&repo, &d, file, options, dark)
                     });
                     anyhow::Ok((d, rows, first, diff))
                 })
@@ -2056,14 +2101,12 @@ impl Workspace {
         // The file is marked at once; the previous diff stays until the new one is read.
         self.selected_file = Some(ix);
         let dark = crate::style::is_dark(cx);
-        let ignore_whitespace = self.ignore_whitespace;
+        let options = self.diff_options();
         let same_file = matches!(&self.diff, Pending::Loaded(d) if d.path == file.path);
         cx.notify();
         self._diff_load = Some(cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { read_diff(&repo, &details, &file, ignore_whitespace, dark) })
-                .await;
+            let result =
+                cx.background_executor().spawn(async move { read_diff(&repo, &details, &file, options, dark) }).await;
             this.update(cx, |this, cx| {
                 // The same file read again (whitespace shown or not): it keeps its place.
                 if !same_file {
@@ -2386,9 +2429,13 @@ impl Workspace {
                         let stash = this.stash.as_ref().filter(|s| s.base == history.commits[ix].id).map(Stash::name);
                         commit_list::row(&history, ix, this.selected == Some(ix), stash, columns, toggle, cx)
                             .id(ix)
-                            .on_click(cx.listener(move |this, _, _, cx| {
+                            .on_click(cx.listener(move |this, e: &gpui_kit::ClickEvent, _, cx| {
                                 this.copy_target = CopyTarget::Selection;
                                 this.select_commit(ix, cx);
+                                // A double click opens it on the whole window, as Enter does.
+                                if e.click_count() == 2 {
+                                    this.set_wide(true, cx);
+                                }
                             }))
                             .context_menu(move |m, _, _| menu.build(m))
                     })
@@ -2558,9 +2605,11 @@ impl Workspace {
             .small()
             .icon(if self.wide { IconName::Minimize } else { IconName::Maximize })
             .tooltip(if self.wide {
-                format!("Show the history, the branches and the repositories again ({shortcut} or Esc)")
+                format!("Show the history, the branches and the repositories again (Esc, Left or {shortcut})")
             } else {
-                format!("Give this commit's files and diffs the whole window ({shortcut})")
+                format!(
+                    "Give this commit's files and diffs the whole window (Enter, Right, double-click or {shortcut})"
+                )
             })
             .on_click(cx.listener(|this, _, _, cx| this.toggle_wide(cx)))
     }
@@ -2576,9 +2625,17 @@ impl Workspace {
 
     /// Widens the selected commit, or a comparison, or takes it back.
     pub(super) fn toggle_wide(&mut self, cx: &mut Context<Self>) {
-        if self.compare.is_some() {
-            self.toggle_compare_focus(cx);
-        } else if self.wide {
+        let wide = if self.compare.is_some() { self.focused() } else { self.wide };
+        self.set_wide(!wide, cx);
+    }
+
+    /// Widens the selected commit or a comparison (`on`), or takes it back; a comparison stays
+    /// open either way.
+    pub(super) fn set_wide(&mut self, on: bool, cx: &mut Context<Self>) {
+        if let Some(c) = &mut self.compare {
+            c.focused = on;
+            cx.notify();
+        } else if !on {
             self.narrow(cx);
         } else if self.view == View::History && self.selected.is_some() {
             self.wide = true;
@@ -2714,13 +2771,11 @@ fn read_diff(
     repo: &Repository,
     details: &CommitDetails,
     file: &details::FileChange,
-    ignore_whitespace: bool,
+    options: diff::Options,
     dark: bool,
 ) -> anyhow::Result<ShownDiff> {
-    let diff = diff::of(repo, details, file, ignore_whitespace)?;
-    Ok(shown::decorate_file(&file.path, diff, dark, |bytes| {
-        binary::load(repo, binary::commit_sides(details, file), bytes)
-    }))
+    let diff = diff::of(repo, details, file, options)?;
+    Ok(shown::decorate_file(&file.path, diff, dark, repo, binary::commit_sides(details, file)))
 }
 
 /// A diff's lines, or a note for a binary or empty one. It scrolls both ways, and marks where

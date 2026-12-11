@@ -24,6 +24,7 @@ const LOCAL_LABELS: &str = "show_local_branch_labels";
 const REMOTE_LABELS: &str = "show_remote_branch_labels";
 const FULL_TYPESCRIPT: &str = "full_typescript_highlighting";
 const SYNTAX_COLORS: &str = "syntax_colors";
+const WHOLE_FILE_COLORS: &str = "whole_file_syntax_colors";
 const AVATARS: &str = "author_pictures";
 const TINT: &str = "background_color";
 const PICTURE_OPACITY: &str = "background_picture_opacity";
@@ -79,6 +80,9 @@ pub struct Prefs {
     pub full_typescript: bool,
     /// Performance: syntax colors in diffs (each language's grammar costs 2 to 30 MB once used).
     pub syntax_colors: bool,
+    /// Performance: color a diff's lines as parts of their whole files (reads both versions)
+    /// instead of from the diff's own lines.
+    pub whole_file_colors: bool,
     /// Authors' pictures from GitHub and Gravatar instead of initials (off: nothing is sent out).
     pub avatars: bool,
     /// A colour over the window's frame (0xRRGGBB, one of `backdrop::TINTS`); none by default.
@@ -143,6 +147,7 @@ impl Prefs {
             columns: Columns::load(),
             full_typescript: first(FULL_TYPESCRIPT).is_some_and(|v| v == "on"),
             syntax_colors: first(SYNTAX_COLORS).is_none_or(|v| v != "off"),
+            whole_file_colors: first(WHOLE_FILE_COLORS).is_none_or(|v| v != "off"),
             avatars: first(AVATARS).is_some_and(|v| v == "on"),
             background_tint: first(TINT).and_then(|v| u32::from_str_radix(v.trim_start_matches('#'), 16).ok()),
             picture_opacity: first(PICTURE_OPACITY)
@@ -251,6 +256,9 @@ impl Prefs {
         if self.syntax_colors != old.syntax_colors {
             one(SYNTAX_COLORS, if self.syntax_colors { "on" } else { "off" }.into());
         }
+        if self.whole_file_colors != old.whole_file_colors {
+            one(WHOLE_FILE_COLORS, if self.whole_file_colors { "on" } else { "off" }.into());
+        }
         if self.full_typescript != old.full_typescript {
             one(FULL_TYPESCRIPT, if self.full_typescript { "on" } else { "off" }.into());
         }
@@ -266,12 +274,14 @@ impl Prefs {
         crate::style::set_compact(self.compact);
         crate::diff_view::set_full_typescript(self.full_typescript);
         crate::diff_view::set_syntax_colors(self.syntax_colors);
+        crate::diff_view::set_whole_file_colors(self.whole_file_colors);
     }
 
     fn looks_different(&self, old: &Self) -> bool {
         (self.appearance, self.dark_style, self.accent, self.scroll_bars, self.relative_dates, self.compact)
             != (old.appearance, old.dark_style, old.accent, old.scroll_bars, old.relative_dates, old.compact)
-            || (self.full_typescript, self.syntax_colors) != (old.full_typescript, old.syntax_colors)
+            || (self.full_typescript, self.syntax_colors, self.whole_file_colors)
+                != (old.full_typescript, old.syntax_colors, old.whole_file_colors)
     }
 }
 
