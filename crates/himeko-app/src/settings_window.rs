@@ -377,6 +377,20 @@ fn items(page: Page, p: Prefs, ui: &SettingsWindow, cx: &App) -> Vec<Item> {
                     .on_click(|on, _, cx| prefs::update(cx, |p| p.full_typescript = *on))
                     .into_any_element(),
             ),
+            row(
+                IconName::FileDiff,
+                "Color from the whole file",
+                SharedString::from(
+                    "Read both versions of a changed file to color each line as part of it, so a change inside a \
+                     comment, a <script> or a PHP file without <?php in view is colored right. Off, lines are colored \
+                     from the diff alone, which opens long files a little faster.",
+                ),
+                Switch::new("whole-file-colors")
+                    .checked(p.whole_file_colors && p.syntax_colors)
+                    .disabled(!p.syntax_colors)
+                    .on_click(|on, _, cx| prefs::update(cx, |p| p.whole_file_colors = *on))
+                    .into_any_element(),
+            ),
         ],
         Page::Advanced => vec![
             Item::Warning(

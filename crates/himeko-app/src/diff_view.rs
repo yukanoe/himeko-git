@@ -160,6 +160,15 @@ pub fn set_syntax_colors(on: bool) {
     SYNTAX_COLORS.store(on, Ordering::Relaxed);
 }
 
+/// Whether a diff's lines are colored as parts of their whole files. Off, both versions are never
+/// read and lines are colored from the diff alone: a hunk that starts inside a comment, a
+/// `<script>` or a PHP file's code past `<?php` may then look wrong.
+static WHOLE_FILE_COLORS: AtomicBool = AtomicBool::new(true);
+
+pub fn set_whole_file_colors(on: bool) {
+    WHOLE_FILE_COLORS.store(on, Ordering::Relaxed);
+}
+
 /// The extension a file is colored by: its own, or JavaScript's for TypeScript (see above).
 fn syntax_extension(extension: &str) -> &str {
     match extension {
@@ -200,7 +209,7 @@ fn color(
         DiffLine::Added { new: 1, text } | DiffLine::Removed { old: 1, text } => Some(text.as_str()),
         _ => None,
     });
-    let [old_text, new_text] = versions();
+    let [old_text, new_text] = if WHOLE_FILE_COLORS.load(Ordering::Relaxed) { versions() } else { [None, None] };
     // By the name's extension, the whole name (`Dockerfile`), else the file's first line (a
     // shebang such as `#!/usr/bin/env python3`, an XML declaration…), from the diff or the file.
     let file_first_line = || new_text.as_deref().or(old_text.as_deref()).and_then(|t| t.lines().next());
