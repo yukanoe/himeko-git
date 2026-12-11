@@ -202,6 +202,8 @@ pub struct Workspace {
     /// Repositories shown before, most recent first, kept as they were left: coming back to one
     /// shows it at once (then reloads it quietly).
     kept: Vec<(PathBuf, RepoView)>,
+    /// The choices the shown diffs were colored with; when they change, the diffs are read again.
+    diff_colors: DiffColors,
     /// Folded sidebar sections (see `sidebar` for the keys).
     collapsed: HashSet<String>,
     /// Remotes and branch folders the sidebar has shown already (by collapsed-set key). One seen
@@ -253,6 +255,15 @@ const LOAD_QUIET: Duration = Duration::from_millis(300);
 /// Repositories kept as they were left (see `Workspace::kept`).
 const KEPT_REPOS: usize = 5;
 
+/// What a diff's colors depend on besides the file: syntax colors on, full TypeScript, colors
+/// from the whole file, and dark.
+type DiffColors = (bool, bool, bool, bool);
+
+fn diff_colors(cx: &App) -> DiffColors {
+    let p = crate::prefs::get(cx);
+    (p.syntax_colors, p.full_typescript, p.whole_file_colors, crate::style::is_dark(cx))
+}
+
 /// A repository's view put aside while another is shown.
 struct RepoView {
     history: Rc<History>,
@@ -273,6 +284,8 @@ struct RepoView {
     seen_folds: HashSet<String>,
     expanded: HashSet<String>,
     last_fetch: Option<Instant>,
+    /// As [`Workspace::diff_colors`] when it was put aside.
+    diff_colors: DiffColors,
 }
 /// The next batch is read once the list shows a row this close to the end of what was read.
 const PREFETCH: usize = 300;
@@ -280,8 +293,10 @@ const PREFETCH: usize = 300;
 impl Workspace {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         // Follow the OS switching between light and dark while set to System.
-        let appearance_changes =
-            cx.observe_window_appearance(window, |_, _, cx| crate::prefs::system_appearance_changed(cx));
+        let appearance_changes = cx.observe_window_appearance(window, |this, _, cx| {
+            crate::prefs::system_appearance_changed(cx);
+            this.recolor_diffs(cx);
+        });
         // Coming back to the window (after working in another git client) shows the current state.
         let activation = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
@@ -296,6 +311,7 @@ impl Workspace {
             if this.history().is_some_and(|h| h.max_lanes != lanes) {
                 this.reload(cx);
             }
+            this.recolor_diffs(cx);
         });
         let ref_filter =
             cx.new(|cx| InputState::new(window, cx).placeholder("Filter branches and tags").clean_on_escape());
@@ -384,6 +400,7 @@ impl Workspace {
             remember_repo: false,
             opening: None,
             kept: Vec::new(),
+            diff_colors: diff_colors(cx),
             net: None,
             cloning: None,
             diff: Pending::None,
@@ -529,6 +546,7 @@ impl Workspace {
             seen_folds: std::mem::take(&mut self.seen_folds),
             expanded: std::mem::take(&mut self.expanded),
             last_fetch: self.last_fetch.take(),
+            diff_colors: self.diff_colors,
             history,
         };
         let root = view.history.repo.root.clone();
@@ -572,10 +590,31 @@ impl Workspace {
         if let Some(ix) = v.selected.filter(|_| !matches!(self.details, Pending::Loaded(_))) {
             self.clear_selection();
             self.select_commit(ix, cx);
+        } else if v.diff_colors != self.diff_colors
+            && let Some(ix) = self.selected_file
+        {
+            // Its diff was colored with other choices (or the other theme): color it again.
+            self.select_file(ix, cx);
         }
         self.ensure_watcher(cx);
         if self.view == View::Changes {
             self.reselect_change(cx);
+        }
+    }
+
+    /// Reads the shown diffs again when the choices they were colored with changed: a setting
+    /// for syntax colors, or light and dark.
+    fn recolor_diffs(&mut self, cx: &mut Context<Self>) {
+        let now = diff_colors(cx);
+        if now == self.diff_colors {
+            return;
+        }
+        self.diff_colors = now;
+        if let (Some(ix), Pending::Loaded(_)) = (self.selected_file, &self.details) {
+            self.select_file(ix, cx);
+        }
+        if let Some(sel) = self.change_sel.clone() {
+            self.select_change(sel, true, cx);
         }
     }
 
