@@ -12,8 +12,8 @@ repository = "https://github.com/yukanoe/himeko-git"
 
 [workspace.dependencies]
 himeko-core = { path = "crates/himeko-core" }
-# Styled components on a pinned GPUI release (re-exports gpui).
-gpui-kit = "0.12"
+# Styled components on GPUI as Zed publishes it on crates.io (re-exports gpui).
+gpui-kit = "1.0"
 anyhow = "1"
 
 # GPUI callbacks and views make long types and argument lists; splitting them only adds names.
@@ -33,7 +33,8 @@ codegen-units = 1
 strip = true
 
 # GPUI's Windows platform with the vsync thread idle while no window can be shown (minimized,
-# hidden): upstream's wakes the UI thread every frame regardless (zed-industries/zed#66221; drop
-# this once that is fixed). What the fork changes, and how to move it to a newer release: its README.
+# hidden): 0.3.0 wakes the UI thread every frame regardless (zed-industries/gpui#191), and even
+# with upstream's fix (gpui#358) its vsync thread still wakes every frame. Kept on purpose: the app
+# is minimized most of the day. What the fork changes, and how to move it: its README.
 [patch.crates-io]
-gpui-pre-windows = { git = "https://github.com/yukanoe/gpui-pre-windows", rev = "c46eea5f311be071b25a65ce0847727e9582e6b9" }
+gpui_platform_windows = { git = "https://github.com/yukanoe/gpui-pre-windows", rev = "7ea79113407c56a4e6a8bbbc9021fee7c513f865" }

@@ -73,7 +73,7 @@ pub fn open_main_window(initial: Option<PathBuf>, cx: &mut App) {
         icon: crate::chrome::window_icon(),
         ..TitleBar::window_options()
     };
-    gpui_kit::open_window(options, cx, |window, cx| {
+    let opened = gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| {
             let mut workspace = Workspace::new(window, cx);
             workspace.check_repo_folders(cx);
@@ -85,8 +85,11 @@ pub fn open_main_window(initial: Option<PathBuf>, cx: &mut App) {
             workspace.focus.focus(window, cx);
             workspace
         })
+    });
+    cx.spawn(async move |_| {
+        opened.await.expect("failed to open the main window");
     })
-    .expect("failed to open the main window");
+    .detach();
 }
 
 /// What the main area shows.
