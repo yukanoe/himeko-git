@@ -873,11 +873,13 @@ pub fn open(cx: &mut App) {
         icon: crate::chrome::window_icon(),
         ..TitleBar::window_options()
     };
-    if let Ok((handle, _)) =
-        gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| SettingsWindow::new(window, cx)))
-    {
-        cx.set_global(Opened(handle));
-    }
+    let opened = gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| SettingsWindow::new(window, cx)));
+    cx.spawn(async move |cx| {
+        if let Ok((handle, _)) = opened.await {
+            cx.update(|cx| cx.set_global(Opened(handle)));
+        }
+    })
+    .detach();
 }
 
 struct SettingsWindow {

@@ -12,8 +12,8 @@ repository = "https://github.com/yukanoe/himeko-git"
 
 [workspace.dependencies]
 himeko-core = { path = "crates/himeko-core" }
-# Styled components on a pinned GPUI release (re-exports gpui).
-gpui-kit = "0.12"
+# Styled components on GPUI as Zed publishes it on crates.io (re-exports gpui).
+gpui-kit = "1.0"
 anyhow = "1"
 
 # GPUI callbacks and views make long types and argument lists; splitting them only adds names.
@@ -36,4 +36,4 @@ strip = true
 # hidden): upstream's wakes the UI thread every frame regardless (zed-industries/zed#66221; drop
 # this once that is fixed). What the fork changes, and how to move it to a newer release: its README.
 [patch.crates-io]
-gpui-pre-windows = { git = "https://github.com/yukanoe/gpui-pre-windows", rev = "c46eea5f311be071b25a65ce0847727e9582e6b9" }
+gpui_platform_windows = { git = "https://github.com/yukanoe/gpui-pre-windows", rev = "727431287f2d3f02128a379c1f8094a6ae6b561b" }
