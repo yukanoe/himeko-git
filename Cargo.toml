@@ -33,7 +33,7 @@ codegen-units = 1
 strip = true
 
 # GPUI's Windows platform with the vsync thread idle while no window can be shown (minimized,
-# hidden): upstream's wakes the UI thread every frame regardless (zed-industries/zed#66221; drop
-# this once that is fixed). What the fork changes, and how to move it to a newer release: its README.
+# hidden): 0.3.0 wakes the UI thread every frame regardless (zed-industries/gpui#191; drop this
+# once a release has the fix, gpui#358). What the fork changes, and how to move it: its README.
 [patch.crates-io]
 gpui_platform_windows = { git = "https://github.com/yukanoe/gpui-pre-windows", rev = "7ea79113407c56a4e6a8bbbc9021fee7c513f865" }
