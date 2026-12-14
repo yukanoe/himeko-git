@@ -36,4 +36,4 @@ strip = true
 # hidden): upstream's wakes the UI thread every frame regardless (zed-industries/zed#66221; drop
 # this once that is fixed). What the fork changes, and how to move it to a newer release: its README.
 [patch.crates-io]
-gpui_platform_windows = { git = "https://github.com/yukanoe/gpui-pre-windows", rev = "727431287f2d3f02128a379c1f8094a6ae6b561b" }
+gpui_platform_windows = { git = "https://github.com/yukanoe/gpui-pre-windows", rev = "7ea79113407c56a4e6a8bbbc9021fee7c513f865" }

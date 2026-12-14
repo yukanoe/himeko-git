@@ -2916,7 +2916,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_windows"
 version = "0.3.0"
-source = "git+https://github.com/yukanoe/gpui-pre-windows?rev=727431287f2d3f02128a379c1f8094a6ae6b561b#727431287f2d3f02128a379c1f8094a6ae6b561b"
+source = "git+https://github.com/yukanoe/gpui-pre-windows?rev=7ea79113407c56a4e6a8bbbc9021fee7c513f865#7ea79113407c56a4e6a8bbbc9021fee7c513f865"
 dependencies = [
  "accesskit 0.24.1",
  "accesskit_windows 0.34.0",
